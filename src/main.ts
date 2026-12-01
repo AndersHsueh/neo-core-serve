@@ -26,7 +26,7 @@ import { cmdDaemon, isDaemonMode } from "./daemon/cli.ts";
 import { prepareDaemonLogFiles } from "./daemon/logs.ts";
 import { resolvePlatform } from "./daemon/service.ts";
 
-const CORE_VERSION = "0.0.2";
+const CORE_VERSION = "0.0.3";
 
 const HELP = `matrix-core（Matrix-Core）v${CORE_VERSION}
 别名：neo-core-serve

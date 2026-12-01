@@ -9,17 +9,18 @@ neo 的核心运行时服务 —— 代号 **Matrix-Core**。
 
 ## 状态
 
-**v0.0.2 — 本地多会话 Hub**（`verify.sh` ALL GREEN；`bun test` **92 pass / 0 fail / 22 文件**；验收记录见 [docs/v0.0.2-acceptance.md](docs/v0.0.2-acceptance.md)）。
+**v0.0.3** — 自已发布标签 `v0.0.2` 之后、此前未打标签的提交，加上本波三片。发布说明见 [docs/release-notes/v0.0.3.md](docs/release-notes/v0.0.3.md)（闸门数字以该说明里的本次 `verify.sh` 实跑为准）。v0.0.2 验收记录仍见 [docs/v0.0.2-acceptance.md](docs/v0.0.2-acceptance.md)。
 
 | 版本 | 主题 | 关键能力 |
 |---|---|---|
 | v0.0.1（已发布） | 单会话核心服务 | 无 TTY core、WS/stdio、协议 v1.1、持久化+锁、审批/提问、命令子集 |
-| **v0.0.2（本版）** | **多会话 Hub + 安全/流控/附件** | PathPolicy、路径/命令/帧统一、WS 合批背压、`transcript.fetch`、`matrix-core hub`（每会话 worker）、图片附件、`commands.json` |
+| v0.0.2（已发布） | 多会话 Hub + 安全/流控/附件 | PathPolicy、路径/命令/帧统一、WS 合批背压、`transcript.fetch`、`matrix-core hub`（每会话 worker）、图片附件、`commands.json` |
+| **v0.0.3（本版）** | **未打标签内核追平 + 本波三片** | 过期 `write_file` 拒绝（C-Freshness / #94）；tier 放不下时收窄运行时工具可见性（#104）；现有 serve worker 内的工作流运行时与 `workflow.snapshot` / `pause` / `resume` / `stop` / `save`（#134，协议 v1.3，wire 仍为 v=1） |
 
-- 交付：`matrix-core hub [--port 0] [--dev-auth] [--cwd DIR]`；`session.list/create/attach/detach/close/rename`；PathPolicy（cwd + realpath + symlink）；WS 合批（16ms/4KB/64 帧）+ 队列 512 帧/8MB + 慢消费者 4408；`transcript.fetch`；`turn.send.attachments`（图片）。
-- 不做（v0.0.3+）：CLI 接入、多客户端同会话、远程/TLS、非图片附件、`settings.patch` 写入、打包分发。
-- 发布说明：[docs/release-notes/v0.0.2.md](docs/release-notes/v0.0.2.md)（v0.0.1 见 [v0.0.1](docs/release-notes/v0.0.1.md)）。
-- 协议：**v1.2**（加性）；lock 7 文件，见 [protocol.lock.json](protocol.lock.json)。
+- v0.0.2 已交付并仍在：`matrix-core hub [--port 0] [--dev-auth] [--cwd DIR]`；`session.list/create/attach/detach/close/rename`；PathPolicy（cwd + realpath + symlink）；WS 合批（16ms/4KB/64 帧）+ 队列 512 帧/8MB + 慢消费者 4408；`transcript.fetch`；`turn.send.attachments`（图片）。
+- 仍未做：CLI 接入、多客户端同会话、远程/TLS、非图片附件、`settings.patch` 写入、打包分发。本版也不含 app GUI 面板、K45c、sandbox。neo-cli #81 仍开放。详见 [v0.0.3 发布说明](docs/release-notes/v0.0.3.md)。
+- 发布说明：[docs/release-notes/v0.0.3.md](docs/release-notes/v0.0.3.md)（v0.0.2 计划/验收记录见 [v0.0.2](docs/release-notes/v0.0.2.md)，v0.0.1 见 [v0.0.1](docs/release-notes/v0.0.1.md)）。
+- 协议：**v1.3**（加性，wire 仍为 v=1）；lock 7 文件，见 [protocol.lock.json](protocol.lock.json)。
 
 ## 安装与运行
 
@@ -67,9 +68,11 @@ bun run commands:gen
 
 - **Hub**：只做进程管理 + 帧转发；每会话一个 worker 子进程（stdout 只出协议帧，日志 stderr）。
 - **worker**：就是 v0.0.1 的 `serve --stdio`，会话文件/transcript/锁语义不变。
-- **协议**：同一套 WS v1.2；Hub 额外广告 `sessions` capability，`session.attach` 总是返回完整快照（历史用 `transcript.fetch`）。
+- **协议**：wire 仍为 v=1；语义版本 **v1.3**（v0.0.2 为 v1.2）。Hub 广告 `sessions`，v0.0.3 另加 `workflow.snapshot` / `pause` / `resume` / `stop` / `save`。`session.attach` 仍返回完整快照（历史用 `transcript.fetch`）。
 
 ## 已知限制（v0.0.2）
+
+本节保留 v0.0.2 的已知限制。v0.0.3 的发布范围见 [发布说明](docs/release-notes/v0.0.3.md)。
 
 1. **同一 session 同时只允许一个客户端 attach**（第二个 → `conflict`）；换会话需先 `session.detach`。
 2. **Hub 仅本地回环**：无远程/TLS/多租户。
@@ -77,7 +80,7 @@ bun run commands:gen
 4. **worker 生命周期最小实现**：**无空闲回收、无自动重启/退避**；worker 崩溃后 Hub 向 attach 的客户端发 `session.status{dead}` 并解绑，需再次 `session.attach` 重新拉起（`--resume`）。Hub 退出时 worker 收到 SIGTERM；Hub 异常退出时 worker 因 stdin 关闭而自行收尾。
 5. **`session.attach` 不做增量补齐**：v0.0.2 总返回完整快照；`lastSeq/epoch` 已接收、回放留待下版（`transcript.fetch` 可用于分页/回溯）。
 6. **`session.close` = 停该会话 worker，不删会话文件**；再次 attach 会 `--resume` 重新拉起。
-7. **PathPolicy 有已知窗口**：`resolveWrite` 校验后到实际写入之间目标可能被换成 symlink（v0.0.3 用 O_NOFOLLOW 收口）。
+7. **PathPolicy 有已知窗口**：`resolveWrite` 校验后到实际写入之间目标可能被换成 symlink。v0.0.2 曾把 O_NOFOLLOW 标为后续项；v0.0.3 未收口。
 8. **未实现协议命令**：`settings.patch`（`unsupported`）、`session.export`、`checkpoint.*`、`command.cancel`、`peers.list`。
 9. **平台**：macOS 实机验证；Windows/Linux 未实机验收。无打包分发。
 10. **CLI 未接入**：`neo` 仓不改。
@@ -88,6 +91,7 @@ bun run commands:gen
 
 | 文档 | 内容 |
 |---|---|
+| [v0.0.3 发布说明](docs/release-notes/v0.0.3.md) | 自 `v0.0.2` 起未打标签的 41 个提交；本波 C-Freshness、#104、#134 |
 | [v0.0.2 验收清单](docs/v0.0.2-acceptance.md) | 范围/非目标、闸门、A–J 验收项、已知限制、上手、排障 |
 | [v0.0.2 发布说明](docs/release-notes/v0.0.2.md) | 功能、协议 v1.2 增量、破坏性变更（无）、升级/回滚、未交付 |
 | [GUI 联调指南 v0.0.2](docs/gui-integration-v0.0.2.md) | `~/.neo/settings.json`、`hub --dev-auth`、发现/握手、多会话、事件/seq、附件、联调 checklist |

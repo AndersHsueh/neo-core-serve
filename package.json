@@ -1,6 +1,6 @@
 {
   "name": "neo-core-serve",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "type": "module",
   "description": "Matrix-Core：neo 的核心运行时服务（独立进程、无终端依赖）",
