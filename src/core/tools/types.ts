@@ -18,6 +18,19 @@ export class ToolError extends Error {
   }
 }
 
+const NOT_EXECUTED = Symbol("notExecuted");
+
+/** 工具根本没执行（过期 write_file / 用户拒绝等）。走异常通道，dispatch 记 executed:false。 */
+export function notExecuted(reason: string): never {
+  const err = new ToolError(reason);
+  Object.defineProperty(err, NOT_EXECUTED, { value: true, enumerable: false });
+  throw err;
+}
+
+export function isNotExecuted(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as Record<symbol, unknown>)[NOT_EXECUTED] === true;
+}
+
 /**
  * 宿主代理暴露给工具的最小能力面（结构化类型，Agent 隐式满足，无需 import）。
  * 定义成接口而非直接引用 Agent：types.ts 是叶子模块，
@@ -33,6 +46,19 @@ export interface CheckpointSink {
   beforeWrite(path: string, op: string): unknown;
 }
 
+export type StaleFileKind = "stale" | "stale-too-large";
+
+/**
+ * 会话内文件指纹（C-Freshness / neo-cli #94）。结构化类型，避免 types.ts 反向依赖实现模块。
+ * write_file 覆盖前用它检测中间改动；不传 = 不检查（测试裸 ctx / 未接线时）。
+ */
+export interface FileFreshnessTracker {
+  recordCompleteRead(path: string, content: string): void;
+  recordCompleteWrite(path: string, content: string): void;
+  /** 未启用或未过期返回 null。 */
+  staleKind(path: string): StaleFileKind | null;
+}
+
 export interface ToolCtx {
   cfg: Config;
   /** 敏感操作审批，返回 true 才执行。 */
@@ -42,6 +68,11 @@ export interface ToolCtx {
    * 不传 = 不做快照（测试裸 ctx / 子代理未接线时）。
    */
   checkpoint?: CheckpointSink;
+  /**
+   * 会话内文件指纹（C-Freshness / neo-cli #94，可选）。write_file 在审批之前查询；
+   * 不传 = 不检查（测试裸 ctx / 未接线时）。
+   */
+  fileFreshness?: FileFreshnessTracker;
   /**
    * 宿主代理（可选，测试的裸 ctx 可不传）。compact_ctx 用它登记压缩请求。
    */

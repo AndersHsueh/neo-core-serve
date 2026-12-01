@@ -12,7 +12,8 @@ import type { ToolSpec } from "../llm.ts";
 import type { Config } from "../config.ts";
 import { describeSource, insideGlobalSkills, isRealDir, listSkillFiles, resolveSkill } from "../skills.ts";
 import { insideRawDir } from "../wiki/paths.ts";
-import { ToolError, type ToolCtx, type ToolImpl, type ToolKind, type DispatchResult } from "./types.ts";
+import { ToolError, isNotExecuted, notExecuted, type ToolCtx, type ToolImpl, type ToolKind, type DispatchResult } from "./types.ts";
+import { MAX_READ, staleWriteModelReason, staleWriteUserNotice } from "./fileFreshness.ts";
 import { webSearchTool } from "./webSearch.ts";
 import { toolTmpDir } from "../runtimeTmp.ts";
 import { shellMarks } from "./shellMarks.ts";
@@ -76,8 +77,6 @@ function requireDir(p: string): string {
   if (!st.isDirectory()) throw new ToolError(`不是目录: ${p}`);
   return p;
 }
-
-const MAX_READ = 2_000_000;
 
 /**
  * 写工具守卫：禁止经软链穿透写入全局技能库（技能是只读资源）。
@@ -161,6 +160,10 @@ const readFile: ToolImpl = {
     const slice = all.slice(offset - 1, offset - 1 + limit);
     const body = slice.map((l, i) => `${String(offset + i).padStart(5, " ")}\t${l}`).join("\n");
     const more = all.length > offset - 1 + limit ? `\n\n[还有 ${all.length - (offset - 1 + limit)} 行未显示]` : "";
+    // 完整读取才记账：从第 1 行起且切片覆盖全部行（结果中没有「还有 N 行未显示」）。
+    if (offset === 1 && more === "") {
+      ctx.fileFreshness?.recordCompleteRead(path, raw);
+    }
     return `${body}${more}`;
   },
 };
@@ -194,6 +197,11 @@ const writeFileTool: ToolImpl = {
     const content = String(args["content"] ?? "");
     const isNew = !existsSync(path);
     const detail = isNew ? `新建文件 ${path}` : `覆盖已有文件 ${path}（${content.length} 字符）`;
+    const stale = ctx.fileFreshness?.staleKind(path);
+    if (stale) {
+      ctx.onNotice?.(staleWriteUserNotice(path));
+      notExecuted(staleWriteModelReason(path, stale));
+    }
     const ok = await ctx.approve("write_file", detail);
     if (!ok) return "用户拒绝了该操作，未写入文件。";
 
@@ -205,6 +213,7 @@ const writeFileTool: ToolImpl = {
     }
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, content, "utf8");
+    ctx.fileFreshness?.recordCompleteWrite(path, content);
     return `${isNew ? "已创建" : "已覆盖"} ${path}（${content.length} 字符，${content.split("\n").length} 行）`;
   },
 };
@@ -981,7 +990,14 @@ export async function dispatch(
     const out = await impl.execute(args, ctx);
     return limitOutput(out, ctx.cfg.toolOutputLimit, ctx);
   } catch (e) {
-    if (e instanceof ToolError) return { ok: false, output: `错误: ${e.message}`, truncated: false };
+    if (e instanceof ToolError) {
+      return {
+        ok: false,
+        output: `错误: ${e.message}`,
+        truncated: false,
+        ...(isNotExecuted(e) ? { executed: false } : {}),
+      };
+    }
     const err = e as Error;
     if (err.name === "AbortError") throw err;
     return { ok: false, output: `工具执行失败: ${err.message}`, truncated: false };

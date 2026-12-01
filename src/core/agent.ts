@@ -18,6 +18,7 @@ import { c, colorEnabled } from "./ui/theme.ts";
 import { Classifier } from "./classifier/index.ts";
 import { dispatch, toolSpecs, toolNames, toolKindOf, TOOL_NAMES_EXCLUDED_FOR_SUBAGENT } from "./tools/index.ts";
 import { ToolError } from "./tools/types.ts";
+import { clearFileFreshness } from "./tools/fileFreshness.ts";
 import { applyCompaction, planCompaction } from "./agent/compact.ts";
 import { isContextOverflowError, parseContextLimitFromError } from "./contextWindow.ts";
 import { formatModelLine } from "./prompt/modelLine.ts";
@@ -243,6 +244,7 @@ export class Agent {
   reset(keepSystem = true): void {
     const sys = this.messages[0];
     this.messages = keepSystem && sys?.role === "system" ? [sys] : [];
+    clearFileFreshness(this);
   }
 
   /**

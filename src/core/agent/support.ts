@@ -9,6 +9,7 @@ import { contentText, type Message } from "../llm.ts";
 import { appendTurnLog } from "../turnDiagnostics.ts";
 import type { ToolCtx } from "../tools/index.ts";
 import type { ToolEventStatus, TurnStats } from "./types.ts";
+import { fileFreshnessFor } from "../tools/fileFreshness.ts";
 
 /** #37 / K12：把 DispatchResult 映射为工具事件状态。executed === false → not_executed。 */
 export function toolStatusOf(r: { ok: boolean; executed?: boolean }): ToolEventStatus {
@@ -192,5 +193,6 @@ export function makeCtx(this: Agent, signal: AbortSignal): ToolCtx {
     askUser: this.opt.askUser,
     cancelAskUser: this.opt.cancelAskUser,
     readOnly: this.opt.mode === "plan",
+    fileFreshness: fileFreshnessFor(this),
   };
 }
