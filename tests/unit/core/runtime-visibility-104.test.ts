@@ -126,10 +126,11 @@ describe("#104 硬底线与 decideRuntimeVisibility", () => {
       "shell",
       "grep",
     ]);
-    // 候选里没有 shell_output，不得发明它。
+    // 候选里没有 shell_output，不得发明它。names 必须是优先级前缀（与 dry-run 约定一致）。
     expect(applyRuntimeFloor(priority, [])).not.toContain("shell_output");
     expect(applyRuntimeFloor(["grep", "task"], [])).toEqual([]);
-    expect(applyRuntimeFloor(["read_file", "task"], ["task"])).toEqual(["read_file"]);
+    expect(applyRuntimeFloor(["read_file", "task"], [])).toEqual(["read_file"]);
+    expect(applyRuntimeFloor(["read_file", "task"], ["read_file"])).toEqual(["read_file"]);
   });
 
   test("fits=true 不收窄：正文原样，toolNames 为 null，没有 applied 可见集", () => {

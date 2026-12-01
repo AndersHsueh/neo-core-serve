@@ -7,6 +7,7 @@
  * issue #68：开销按实际将发送的 specs 计。延迟加载启用时，未装入的 MCP 工具
  * 不把 schema 计入档位/可见开销。不传 mcpLoaded = 新会话第一轮口径。
  * 这是 prompt 计量，不是 MCP 运行时。
+ * issue #104：选档 fits=false 时 render() 返回收窄后的正文；runtimeToolNames 给出前缀。
  */
 import type { Config } from "../config.ts";
 import { toolNames, toolSpecs } from "../tools/index.ts";
@@ -22,6 +23,7 @@ import {
 import { countSystemTokens } from "./tokens.ts";
 import type { PromptTier } from "./tiers.ts";
 import {
+  decideRuntimeVisibility,
   knownToolNames,
   measureVisibilityCost,
   visibleToolNames,
@@ -72,11 +74,40 @@ export interface RenderOptions {
   mcpLoaded?: ReadonlySet<string> | Iterable<string>;
 }
 
+interface PromptCache {
+  key: string;
+  /** 选档用的未收窄正文。dry-run 必须对着它算，不能对着已经裁过的请求正文再算一遍。 */
+  untrimmed: string;
+  /** null = 本次不按可见集过滤 schema。 */
+  toolNames: readonly string[] | null;
+  /** 非 null = 运行时已收窄，/context 应展示这份而不是 dry-run。 */
+  applied: ToolVisibility | null;
+  rendered: RenderedPrompt;
+}
+
+/** 收窄后的选档展示：档位仍是 selectPromptTier 的结果，开销与 fits 改成实际发出的请求。 */
+function presentSelection(raw: PromptSelection, narrowed: boolean, cost: number, fits: boolean): PromptSelection {
+  if (!narrowed) return raw;
+  if (fits) {
+    return {
+      ...raw,
+      fits: true,
+      estimatedSystemTokens: cost,
+      reason: `已收窄工具可见集，估计 ${cost} tokens，落入预算 ${raw.budget}。`,
+    };
+  }
+  return {
+    ...raw,
+    estimatedSystemTokens: cost,
+    reason: `已收窄工具可见集，估计 ${cost} tokens，仍超过预算 ${raw.budget}。`,
+  };
+}
+
 export class PromptManager {
   private sessionName: string | null;
   private memory: ProjectMemory | null = null;
   private last: PromptSelection | null = null;
-  private cache: { key: string; rendered: RenderedPrompt } | null = null;
+  private cache: PromptCache | null = null;
   private readonly tools: PromptToolSource;
 
   constructor(private readonly opts: PromptManagerOptions) {
@@ -104,8 +135,36 @@ export class PromptManager {
     return this.render(cfg, opts).selection;
   }
 
+  /**
+   * 运行时要放进请求的工具名（issue #104）。
+   * null = 不收窄（选档 fits=true）。名字是优先级前缀，至少含候选集里的四个最小闭环工具。
+   * 不依赖有意义的 mcpLoaded；不传或传空集。
+   */
+  runtimeToolNames(cfg: Config, opts: RenderOptions = {}): readonly string[] | null {
+    this.render(cfg, opts);
+    return this.cache?.toolNames ?? null;
+  }
+
+  /**
+   * /context 用的可见集。运行时已收窄时返回实际发出的集合，避免仍写「收窄尚未启用」。
+   * 未收窄时保持 v0.4.72 的 dry-run（`currentVisibility`）。
+   */
+  visibilityForContext(cfg: Config, opts: RenderOptions = {}): ToolVisibility {
+    this.render(cfg, opts);
+    if (this.cache?.applied) return this.cache.applied;
+    return this.currentVisibility(cfg);
+  }
+
+  /**
+   * 当前 cfg 下的**工具可见集方案**（issue #20 收尾，dry-run）。
+   *
+   * 只算、不代表请求已经按它裁。运行时收窄看 `runtimeToolNames` /
+   * `visibilityForContext`（issue #104）。开销按未收窄正文现算，不写死阈值表。
+   */
   currentVisibility(cfg: Config): ToolVisibility {
-    const rendered = this.render(cfg);
+    this.render(cfg);
+    const untrimmed = this.cache?.untrimmed ?? "";
+    const budget = this.cache?.rendered.selection.budget ?? 0;
     const sourceNames = this.tools.mainNames?.(cfg) ?? this.tools.names(cfg);
     const allSpecs = this.tools.specs(cfg);
     const all = sourceNames.filter((n) => mcpVisibleInRequest(cfg, n, new Set(), allSpecs));
@@ -113,7 +172,7 @@ export class PromptManager {
       const want = new Set(names);
       const specs = allSpecs.filter((s) => want.has(s.function.name));
       return measureVisibilityCost({
-        systemText: rendered.text,
+        systemText: untrimmed,
         specs,
         visible: new Set(specs.map((s) => s.function.name)),
         allToolNames: knownToolNames(this.tools.names(cfg)),
@@ -122,7 +181,7 @@ export class PromptManager {
     };
     return visibleToolNames({
       priority: visibilityPriority(all),
-      budget: rendered.selection.budget,
+      budget,
       measure,
     });
   }
@@ -164,15 +223,32 @@ export class PromptManager {
     const overhead: Partial<Record<PromptTier, number>> = {};
     for (const t of TIER_ORDER) overhead[t] = countSystemTokens([compose(t)], specs).tokens;
 
-    const selection = selectPromptTier({
+    const raw = selectPromptTier({
       window: cfg.contextWindow,
       source: cfg.contextWindowSource,
       overhead,
       config: sel,
     });
+    const untrimmed = compose(raw.tier);
+    // issue #104：只有选档 fits=false 才收窄。fits=true 时 decision.text 就是 untrimmed。
+    // 不传有意义的 mcpLoaded（调用方不传或传空集）；不启动 MCP，不广告未装入工具。
+    const decision = decideRuntimeVisibility({
+      tierFits: raw.fits,
+      systemText: untrimmed,
+      specs,
+      allToolNames: knownToolNames(this.tools.names(cfg)),
+      budget: raw.budget,
+    });
+    const selection = presentSelection(raw, decision.narrowed, decision.cost, decision.fits);
+    const rendered = { text: decision.text, selection };
     this.last = selection;
-    const rendered = { text: compose(selection.tier), selection };
-    this.cache = { key, rendered };
+    this.cache = {
+      key,
+      untrimmed,
+      toolNames: decision.toolNames,
+      applied: decision.visibility,
+      rendered,
+    };
     this.notifySelection(selection);
     return rendered;
   }

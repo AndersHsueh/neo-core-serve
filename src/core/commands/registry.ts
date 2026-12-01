@@ -40,6 +40,7 @@ import type { Classifier } from "../classifier/index.ts";
 import { CLASSIFIER_NAMES, isClassifierName } from "../classifier/index.ts";
 import { contentText } from "../llm.ts";
 import { toolNames } from "../tools/index.ts";
+import { formatContextVisibility, type ToolVisibility } from "../prompt/visibility.ts";
 
 /** 命令结果（与 serve/types.ts CommandOutcome 结构一致；不 import serve）。 */
 export interface CommandResult {
@@ -66,6 +67,12 @@ export interface CommandContext {
   clearSession(): void;
   setMode(mode: PermissionMode): Promise<void>;
   rename(title: string): void;
+  /**
+   * /context 用的工具可见集（issue #104）。
+   * 已收窄时是实际发出的集合；未收窄时是 dry-run。不传则省略可见工具行。
+   * 不是协议字段。
+   */
+  toolVisibility?(): ToolVisibility | null;
 }
 
 export interface CommandSpec {
@@ -219,7 +226,19 @@ export const COMMANDS: CommandSpec[] = [
         { k: "messages", v: String(ctx.agent.messages.length) },
         { k: "last compact", v: last ? `${last.beforeTokens} → ${last.afterTokens} tokens` : "无" },
       ];
-      return ok([{ kind: "kv", items }]);
+      let vis: ToolVisibility | null = null;
+      try {
+        vis = ctx.toolVisibility?.() ?? null;
+      } catch {
+        vis = null;
+      }
+      if (!vis) return ok([{ kind: "kv", items }]);
+      const fmt = formatContextVisibility(vis);
+      items.push({ k: "可见工具", v: fmt.value });
+      return ok([
+        { kind: "kv", items },
+        { kind: "text", text: fmt.detail },
+      ]);
     },
   },
   {

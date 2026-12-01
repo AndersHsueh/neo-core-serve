@@ -513,6 +513,7 @@ class SessionHost implements HostPort {
         mode: this.mode,
         systemPrompt,
         renderSystemPrompt: () => this.buildSystemPrompt(),
+        visibleToolNames: () => this.promptManager.runtimeToolNames(this.cfg),
         // Agent 的交互式分支才有 beginStream/endStream 这对干净边界；
         // 文本仍走 onEvent（原始 chunk），IO 的写通道是 no-op（见 protocol-io 文件头）。
         streaming: this.opts.streaming ?? true,
@@ -1398,6 +1399,7 @@ class SessionHost implements HostPort {
       },
       setMode: (mode) => host.setMode(mode),
       rename: (title) => host.rename(title),
+      toolVisibility: () => host.promptManager.visibilityForContext(host.cfg),
     };
   }
 

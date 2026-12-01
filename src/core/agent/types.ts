@@ -101,6 +101,13 @@ export interface AgentOptions {
    * 有它时 noteModelChange / 请求边界走整体重建；子代理或测试可不传。
    */
   renderSystemPrompt?: () => string;
+  /**
+   * 运行时工具可见集（issue #104）。返回 null / 不传 = 不收窄（主代理全量，子代理仍走排除表）。
+   * 返回名字列表时，schema 只保留这些名字（先应用子代理排除表，再按前缀过滤）。
+   * 只在选档 fits=false 时由 PromptManager 给出优先级前缀；fits=true 必须返回 null。
+   * 不得借此把未注册的规划控制工具或 tool_search 注入请求。
+   */
+  visibleToolNames?: () => readonly string[] | null;
   onEvent?: (e: AgentEvent) => void;
   /** 分类器。为 undefined 时不做自动分类。 */
   classifier?: Classifier;

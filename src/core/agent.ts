@@ -169,8 +169,16 @@ export class Agent {
    */
   toolSpecsFor(): ToolSpec[] {
     const all = toolSpecs();
-    if (!this.opt.isSubagent) return all;
-    return all.filter((s) => !TOOL_NAMES_EXCLUDED_FOR_SUBAGENT.includes(s.function.name));
+    const candidates = this.opt.isSubagent
+      ? all.filter((s) => !TOOL_NAMES_EXCLUDED_FOR_SUBAGENT.includes(s.function.name))
+      : all;
+    // issue #104：fits=false 时只发送可见集前缀。null = 今天的候选集。
+    // 规划控制工具（submit_plan / exit_plan_mode）本仓未注册，不得把未注册
+    // 工具的 schema 注入请求；那条「收窄时仍留下规划控制工具」的规则今天是空操作。
+    const allowed = this.opt.visibleToolNames?.() ?? null;
+    if (allowed === null) return candidates;
+    const keep = new Set(allowed);
+    return candidates.filter((s) => keep.has(s.function.name));
   }
 
   cancel(): void {
