@@ -1,4 +1,7 @@
-# 协议冻结记录（v1.1）
+# 协议冻结记录（v1.1 / v1.3）
+
+> v1.3（2026-12-02）：增量追加 `workflow.snapshot` / `workflow.pause` / `workflow.resume` / `workflow.stop` / `workflow.save`。wire 版本仍为 `v: 1`，语义版本升到 1.3。旧客户端不认识新命令时不得崩（未知事件仍放行；未发送的新命令不影响旧路径）。`settings.patch` 仍 unsupported。重冻 lock 见 `bun run freeze:protocol`。
+
 
 > 状态：**已冻结** · 2026-10-28 · C0 产出
 > 事实源：`src/protocol/{types,guards,fixtures,reducer,commands}.ts` + `protocol.lock.json`

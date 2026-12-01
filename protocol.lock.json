@@ -1,16 +1,16 @@
 {
-  "protocolVersion": "1.2",
+  "protocolVersion": "1.3",
   "wireVersion": 1,
   "sourceRepo": "neo-agent-app/gui/src/protocol",
   "sourceCommit": "a52f1f02d034ddfda14e9440ea1764eeea790d10",
-  "frozenAt": "2026-10-28",
+  "frozenAt": "2026-12-01",
   "files": {
-    "src/protocol/types.ts": "dd292399d28ccd3f15a2e3207b35dbbd44c831b9161cf777eb7bdfa97788d6c1",
-    "src/protocol/guards.ts": "d61615b6ca88e9c4a6aa5f35100cc1f93767fabf432e86a906d1b128c8baf221",
-    "src/protocol/fixtures.ts": "403d7c42d530dcdd06d6aff7d1bcfea4157184cdb6121cf2eacce882455267b6",
+    "src/protocol/types.ts": "66571472232fcd926b4a2f62bf6cc2cd8a380446e3a41580296a8659671af367",
+    "src/protocol/guards.ts": "42e99b526122b816a3dfcb3cdbf6f3bd8e4a2376c0deb1388b252367bcabda83",
+    "src/protocol/fixtures.ts": "0d320587e85c9e88ea9fc89af29ca602793e1819bfb9a41f629c1c3a5b02c80d",
     "src/protocol/reducer.ts": "6ee27df51ebcb05dd7bd3820d60a9b62ad9b397a54e7d0523f2555e917b244f8",
     "src/protocol/commands.ts": "fd5b5804c5d209828712f61c8385f46775e0ae9fb945a59d258ab9df54273160",
-    "src/protocol/commands.json": "bd7c9df868a4e705a0218641500d1426ffea6b8a82915cf2efc274bf7409861c",
+    "src/protocol/commands.json": "bc494367a08915ab68f589948b41f6bd9f33e731fdc45b22cd23c932f224d42e",
     "src/protocol/index.ts": "3008cbebd0654d0593081ef9ca9940b4a69512f296b20759a11205be02a75774"
   }
 }

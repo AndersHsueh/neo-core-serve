@@ -17,6 +17,8 @@ import { renderMarkdown } from "./ui/render.ts";
 import { c, colorEnabled } from "./ui/theme.ts";
 import { Classifier } from "./classifier/index.ts";
 import { dispatch, toolSpecs, toolNames, toolKindOf, TOOL_NAMES_EXCLUDED_FOR_SUBAGENT } from "./tools/index.ts";
+import { workflowsExposed } from "./workflow/flag.ts";
+import { WORKFLOW_TOOL_NAME } from "./workflow/types.ts";
 import { ToolError } from "./tools/types.ts";
 import { clearFileFreshness } from "./tools/fileFreshness.ts";
 import { applyCompaction, planCompaction } from "./agent/compact.ts";
@@ -175,10 +177,16 @@ export class Agent {
     // issue #104：fits=false 时只发送可见集前缀。null = 今天的候选集。
     // 规划控制工具（submit_plan / exit_plan_mode）本仓未注册，不得把未注册
     // 工具的 schema 注入请求；那条「收窄时仍留下规划控制工具」的规则今天是空操作。
+    const exposed = workflowsExposed(this.opt.cfg, {
+      nonInteractive: this.opt.nonInteractive === true,
+      isSubagent: this.opt.isSubagent === true,
+      planning: this.mode === "plan",
+    });
+    const filtered = candidates.filter((s) => s.function.name !== WORKFLOW_TOOL_NAME || exposed);
     const allowed = this.opt.visibleToolNames?.() ?? null;
-    if (allowed === null) return candidates;
+    if (allowed === null) return filtered;
     const keep = new Set(allowed);
-    return candidates.filter((s) => keep.has(s.function.name));
+    return filtered.filter((s) => keep.has(s.function.name));
   }
 
   cancel(): void {

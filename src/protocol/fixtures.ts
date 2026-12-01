@@ -269,7 +269,15 @@ export const ENVELOPE_FIXTURES: ServerMessage[] = [
     error: { code: "not_found", message: "no", retryable: false },
   },
   { v: PROTOCOL_VERSION, kind: "pong" },
+  {
+    v: PROTOCOL_VERSION,
+    kind: "result",
+    id: "r-wf-1",
+    ok: true,
+    data: { v: 1, exposed: false, runs: [], savedCommands: [] },
+  },
 ];
+
 
 /** 明显坏的样本：guards 必须拒绝 */
 export const INVALID_FIXTURES: unknown[] = [
@@ -281,3 +289,13 @@ export const INVALID_FIXTURES: unknown[] = [
   { v: 1, kind: "result", id: "r", ok: "yes" },
   { v: 1, kind: "mystery" },
 ];
+
+
+/** v1.3 工作流命令样本（guards / dispatch 用）。 */
+export const WORKFLOW_COMMAND_FIXTURES = [
+  { type: "workflow.snapshot" as const },
+  { type: "workflow.pause" as const, id: "wf-1" },
+  { type: "workflow.resume" as const, id: "wf-1" },
+  { type: "workflow.stop" as const, id: "wf-1" },
+  { type: "workflow.save" as const, id: "wf-1", name: "audit" },
+] as const;

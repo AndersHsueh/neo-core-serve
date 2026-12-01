@@ -9,7 +9,7 @@
 
 export const PROTOCOL_VERSION = 1 as const;
 /** 语义版本（v1 内仅增量；用于 ready/lock/握手） */
-export const PROTOCOL_SEMVER = "1.2" as const;
+export const PROTOCOL_SEMVER = "1.3" as const;
 /** v1.1 能力位（客户端按能力降级） */
 export const CAPABILITIES: readonly string[] = [
   "turn.aborted",
@@ -21,6 +21,11 @@ export const CAPABILITIES: readonly string[] = [
   "transcript.replay",
   "attachments.image",
   "sessions",
+  "workflow.snapshot",
+  "workflow.pause",
+  "workflow.resume",
+  "workflow.stop",
+  "workflow.save",
 ];
 
 /* ------------------------------------------------------------------ */
@@ -723,6 +728,42 @@ export interface TranscriptFetchCommand {
   limit?: number;
 }
 
+
+/** v1.3：工作流只读快照。进度来自运行时 list()，不扫磁盘。 */
+export interface WorkflowSnapshotCommand {
+  type: "workflow.snapshot";
+  sessionId?: string;
+}
+
+/** v1.3：暂停工作流（不再派新 spawn；在飞的跑完）。 */
+export interface WorkflowPauseCommand {
+  type: "workflow.pause";
+  sessionId?: string;
+  id?: string;
+}
+
+/** v1.3：继续已暂停的工作流。 */
+export interface WorkflowResumeCommand {
+  type: "workflow.resume";
+  sessionId?: string;
+  id?: string;
+}
+
+/** v1.3：停止工作流。开关关闭时仍可用。 */
+export interface WorkflowStopCommand {
+  type: "workflow.stop";
+  sessionId?: string;
+  id?: string;
+}
+
+/** v1.3：把一次成功结束的运行保存到 ~/.neo/workflows/。不写 settings.json。 */
+export interface WorkflowSaveCommand {
+  type: "workflow.save";
+  sessionId?: string;
+  id?: string;
+  name?: string;
+}
+
 export type ClientCommand =
   | LoginCommand
   | LogoutCommand
@@ -743,7 +784,12 @@ export type ClientCommand =
   | ModeSetCommand
   | TranscriptFetchCommand
   | UsageSummaryCommand
-  | PingCommand;
+  | PingCommand
+  | WorkflowSnapshotCommand
+  | WorkflowPauseCommand
+  | WorkflowResumeCommand
+  | WorkflowStopCommand
+  | WorkflowSaveCommand;
 
 /* ------------------------------------------------------------------ */
 /* 设置（与 neo/settings.example.json 同构；前端只见掩码）             */

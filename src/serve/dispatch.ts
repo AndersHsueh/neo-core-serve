@@ -19,7 +19,7 @@ export interface Send {
 
 export const user = { id: "local", email: "local@localhost", displayName: "Local", role: "owner" as const };
 
-/** v0.0.1 实际具备的能力（不要广告未实现项；v0.0.2 再扩）。 */
+/** 实际具备的能力（不要广告未实现项）。v1.3 增加 workflow.*。 */
 export const CORE_CAPABILITIES: readonly string[] = [
   "turn.aborted",
   "command.structured",
@@ -29,6 +29,11 @@ export const CORE_CAPABILITIES: readonly string[] = [
   "question.multi",
   "transcript.replay",
   "attachments.image",
+  "workflow.snapshot",
+  "workflow.pause",
+  "workflow.resume",
+  "workflow.stop",
+  "workflow.save",
 ];
 
 export function readyFrame(host: HostPort, coreVersion: string): ServerMessage {
@@ -146,6 +151,21 @@ export async function dispatchCommand(deps: DispatchDeps, id: string, command: C
         return;
       case "settings.patch":
         fail("unsupported", "v0.0.1 不支持 settings.patch");
+        return;
+      case "workflow.snapshot":
+        ok(host.workflowSnapshot());
+        return;
+      case "workflow.pause":
+        ok(host.workflowControl("pause", { id: command.id }));
+        return;
+      case "workflow.resume":
+        ok(host.workflowControl("resume", { id: command.id }));
+        return;
+      case "workflow.stop":
+        ok(host.workflowControl("stop", { id: command.id }));
+        return;
+      case "workflow.save":
+        ok(host.workflowControl("save", { id: command.id, name: command.name }));
         return;
       case "mode.set":
         await host.setMode(command.mode);

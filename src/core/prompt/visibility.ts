@@ -60,6 +60,7 @@ export const TOOL_VISIBILITY_PRIORITY: readonly string[] = [
   "web_search",
   "use_skill",
   "task",
+  "run_workflow",
   "wiki_search",
   "todo_write",
   "remember",

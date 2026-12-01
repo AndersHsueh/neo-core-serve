@@ -53,6 +53,18 @@ export interface HostPort {
   fetchTranscript(fromSeq?: number, limit?: number): { events: Array<{ seq: number; event: SessionEvent }>; nextSeq?: number };
   setMode(mode: PermissionMode): Promise<void>;
   rename(title: string): void;
+  /** v1.3：工作流只读快照（形状与 neo-cli readWorkflowProtocolSnapshot 一致）。 */
+  workflowSnapshot(): {
+    v: number;
+    exposed: boolean;
+    runs: unknown[];
+    savedCommands: string[];
+  };
+  /** v1.3：pause / resume / stop / save。关开关时非 stop 由实现拒绝。 */
+  workflowControl(
+    action: "pause" | "resume" | "stop" | "save",
+    args: { id?: string; name?: string },
+  ): { ok: true; id: string } | { ok: false; error: string };
   close(): Promise<void>;
   onEvent(cb: (event: HostEvent) => void): () => void;
 }

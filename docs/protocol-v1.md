@@ -1,6 +1,6 @@
-# Matrix-Core 协议 v1.1
+# Matrix-Core 协议 v1.1 / v1.3
 
-> 状态：**v1.2（v0.0.2，2026-10-28）** · 增量：附件图片 / transcript.fetch / too_large / 帧 8MB / Hub sessions；v1.1 语义不变。变更流程见 `protocol-freeze.md`
+> 状态：**v1.3（v0.0.2，2026-12-02）** · 增量：`workflow.snapshot` / `pause` / `resume` / `stop` / `save`（运行时 + 协议，对照 neo-cli #129/#133/#134）。v1.2 语义不变，旧客户端不认识新命令时不得崩。变更流程见 `protocol-freeze.md`
 > 唯一事实源：本文件 + `src/protocol/{types,guards,fixtures,reducer}.ts`。代码与本文冲突时，先改本文再改代码。
 > 基线：`neo-agent-app/gui/src/protocol`（v1 原型）。**v1 的判别名一律不动**；本版只做加法（新增可选字段/事件/命令）与语义收紧。
 > 目标：GUI 改动可控、CLI 将来能纯客户端化；协议可被 fixtures 双向验证。
@@ -96,6 +96,11 @@ type ServerMessage =
 | `session.export` | `sessionId?`, `format:"md"\|"json"` | `{path, content?}` | ❌ v1.2 |
 | `output.get` | `ref` | `{text, truncated}` | ❌ v1.2 |
 | `peers.list` | — | `{peers}` | ❌ v1.2 |
+| `workflow.snapshot` | `sessionId?` | `{v, exposed, runs, savedCommands}` | ✅ v1.3：进度来自运行时 `list()`，不扫磁盘；开关关闭时 `exposed=false`，仍可列出未结束 run |
+| `workflow.pause` | `sessionId?`, `id?` | `{ok, id}` 或 `{ok:false, error}` | ✅ v1.3：开关关闭时拒绝 |
+| `workflow.resume` | `sessionId?`, `id?` | `{ok, id}` 或 `{ok:false, error}` | ✅ v1.3：开关关闭时拒绝 |
+| `workflow.stop` | `sessionId?`, `id?` | `{ok, id}` 或 `{ok:false, error}` | ✅ v1.3：开关关闭时仍可用 |
+| `workflow.save` | `sessionId?`, `id?`, `name?` | `{ok, id}` 或 `{ok:false, error}` | ✅ v1.3：成功才写 `~/.neo/workflows/`，不写 settings；开关关闭时拒绝 |
 
 - 所有会话类命令的 `sessionId` 均为可选（v0 校验后忽略），**兼容 GUI 现有调用**。
 - `refs`：`{icon,label,kind?:"file"|"skill"|"url",path?}`；内容由 core 在 `cwd` 内解析；错误/截断在 v1.2 补。

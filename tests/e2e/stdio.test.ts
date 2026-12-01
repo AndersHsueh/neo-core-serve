@@ -105,7 +105,7 @@ describe.skipIf(!available)("stdio e2e", () => {
       expect(typeof ready.user.displayName).toBe("string");
       expect(typeof ready.coreVersion).toBe("string");
       expect(ready.coreVersion).toMatch(/^\d+\.\d+\.\d+/);
-      expect(ready.protocolVersion).toBe("1.2");
+      expect(ready.protocolVersion).toBe("1.3");
       expect(Array.isArray(ready.capabilities)).toBe(true);
       for (const cap of ["turn.aborted", "command.structured", "snapshot.live", "mode.set"]) {
         expect(ready.capabilities).toContain(cap);

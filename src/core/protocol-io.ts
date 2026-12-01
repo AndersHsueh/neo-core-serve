@@ -45,6 +45,10 @@ interface PendingApproval {
   tool: string;
   resolve: (allowed: boolean) => void;
   timer: ReturnType<typeof setTimeout> | null;
+  /** 工作流已弹出的审批：turn.abort / 本轮结束不得拿掉，会话关闭才拆。 */
+  sticky?: boolean;
+  onAbort?: () => void;
+  signal?: AbortSignal;
 }
 
 interface PendingQuestion {
@@ -317,23 +321,37 @@ export class ProtocolIO implements AgentIO {
    * neo 的 Agent 在 makeCtx 里已经做过模式判定（auto-all/auto-edit/plan），
    * 走到 confirm 的一定是「需要人回答」。问题文本形如 `写文件 — /tmp/x`。
    */
-  async confirm(question: string): Promise<boolean> {
+  async confirm(question: string, signal?: AbortSignal, extra?: { sticky?: boolean }): Promise<boolean> {
     const { tool, detail } = splitConfirm(question);
     if (this.sessionAllowed.has(tool)) return true;
+    if (signal?.aborted) return false;
     const blockId = this.opt.newId("appr");
     const at = this.opt.now();
     const deadlineAt = at + this.opt.approvalTimeoutMs;
     return new Promise<boolean>((resolve) => {
-      const entry: PendingApproval = { tool, resolve, timer: null };
+      const settle = (allowed: boolean, by: "timeout" | "abort"): void => {
+        if (!this.approvals.has(blockId)) return;
+        const entry = this.approvals.get(blockId)!;
+        this.approvals.delete(blockId);
+        if (entry.timer) clearTimeout(entry.timer);
+        if (entry.signal && entry.onAbort) entry.signal.removeEventListener("abort", entry.onAbort);
+        this.toolDenied = true;
+        this.opt.emit({ type: "approval.resolve", blockId, state: "denied", by }, true);
+        entry.resolve(allowed);
+      };
+      const entry: PendingApproval = { tool, resolve, timer: null, sticky: extra?.sticky === true };
       // 先登记再 emit：同进程监听者可能在 emit 回调里同步 resolve（嵌入式/测试），
       // 反过来会查不到 pending 而误报 approval_expired。
       this.approvals.set(blockId, entry);
       entry.timer = safeSetTimeout(() => {
-        if (!this.approvals.delete(blockId)) return;
-        this.toolDenied = true;
-        this.opt.emit({ type: "approval.resolve", blockId, state: "denied", by: "timeout" }, true);
-        resolve(false);
+        settle(false, "timeout");
       }, this.opt.approvalTimeoutMs);
+      if (signal) {
+        const onAbort = (): void => settle(false, "abort");
+        entry.signal = signal;
+        entry.onAbort = onAbort;
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
       this.activity("approval");
       this.opt.emit(
         { type: "approval.request", blockId, at, tool, detail, deadlineAt },
@@ -347,6 +365,7 @@ export class ProtocolIO implements AgentIO {
     if (!entry) return false;
     this.approvals.delete(blockId);
     if (entry.timer) clearTimeout(entry.timer);
+    if (entry.signal && entry.onAbort) entry.signal.removeEventListener("abort", entry.onAbort);
     const allowed = decision !== "deny";
     if (!allowed) this.toolDenied = true;
     if (allowed && decision === "allow-session" && isSessionAllowable(entry.tool)) {
@@ -457,10 +476,16 @@ export class ProtocolIO implements AgentIO {
    * 统一收口所有待决项（abort/崩溃/关闭时）。
    * 审批按 deny、提问按 cancel —— 与架构 §8.2 的默认策略一致。
    */
-  abortPending(by: "user" | "timeout" | "no_client" | "crash" | "shutdown" | "abort"): void {
+  abortPending(
+    by: "user" | "timeout" | "no_client" | "crash" | "shutdown" | "abort",
+    opts?: { includeSticky?: boolean },
+  ): void {
+    const includeSticky = opts?.includeSticky === true;
     for (const [blockId, entry] of [...this.approvals]) {
+      if (entry.sticky && !includeSticky) continue;
       this.approvals.delete(blockId);
       if (entry.timer) clearTimeout(entry.timer);
+      if (entry.signal && entry.onAbort) entry.signal.removeEventListener("abort", entry.onAbort);
       this.toolDenied = true;
       this.opt.emit({ type: "approval.resolve", blockId, state: "denied", by }, true);
       entry.resolve(false);

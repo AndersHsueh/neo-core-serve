@@ -50,6 +50,7 @@ const LOCAL_ORIGIN = /^(https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?|tauri:\/\/loc
 const FORWARDED = new Set<ClientCommand["type"]>([
   "turn.send", "turn.abort", "approval.resolve", "question.answer", "command.run",
   "settings.get", "mode.set", "usage.summary", "transcript.fetch", "session.rename",
+  "workflow.snapshot", "workflow.pause", "workflow.resume", "workflow.stop", "workflow.save",
 ]);
 
 export function startHub(opts: HubOptions): HubHandle {

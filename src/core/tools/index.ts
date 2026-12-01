@@ -939,6 +939,7 @@ export function registerTool(impl: ToolImpl): () => void {
  */
 export const TOOL_NAMES_EXCLUDED_FOR_SUBAGENT: readonly string[] = [
   "task",
+  "run_workflow",
   "compact_ctx",
   "remember",
   "send_message",

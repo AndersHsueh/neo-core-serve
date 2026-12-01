@@ -79,7 +79,7 @@ describe.skipIf(!available)("WS e2e", () => {
       expect(healthRes.status).toBe(200);
       const health = (await healthRes.json()) as Record<string, unknown>;
       expect(health["ok"]).toBe(true);
-      expect(health["protocolVersion"]).toBe("1.2");
+      expect(health["protocolVersion"]).toBe("1.3");
       expect(String(health["coreVersion"])).toMatch(/^\d+\.\d+\.\d+/);
       expect(typeof health["uptimeMs"]).toBe("number");
       expect(health["state"]).toBe("idle");
@@ -109,7 +109,7 @@ describe.skipIf(!available)("WS e2e", () => {
       expect(ready.user).toMatchObject({ id: "local", role: "owner" });
       expect(ready.sessionId).toBe(info.sessionId);
       expect(ready.epoch).toBe(info.epoch);
-      expect(ready.protocolVersion).toBe("1.2");
+      expect(ready.protocolVersion).toBe("1.3");
       expect(ready.capabilities).toContain("turn.aborted");
       expect(client.nonJsonMessages).toEqual([]);
 

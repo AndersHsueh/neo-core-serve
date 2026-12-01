@@ -183,6 +183,7 @@ export async function runSubagent(
   prompt: string,
   declaredTier: string | undefined,
   ctx: ToolCtx,
+  opts?: { console?: AgentIO },
 ): Promise<string> {
   const trimmed = prompt.trim();
   if (!trimmed) {
@@ -216,7 +217,7 @@ export async function runSubagent(
   }
   const sub = new Agent({
     cfg: subCfg,
-    console: new SilentConsole(main.io),
+    console: opts?.console ?? new SilentConsole(main.io),
     mode: main.mode,
     systemPrompt: subSystemPrompt(trimmed, subEnvText),
     chatStream: main.injectedStreamFn,

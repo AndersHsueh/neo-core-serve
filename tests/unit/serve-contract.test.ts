@@ -223,3 +223,38 @@ describe.skipIf(!available)("settings.get 掩码与密钥不出 core", () => {
     TIMEOUT,
   );
 });
+
+
+describe.skipIf(!available)("v1.3 工作流协议命令", () => {
+  let env: TestEnv | null = null;
+  afterEach(async () => {
+    const current = env;
+    env = null;
+    if (current) await current.dispose();
+  });
+
+  test(
+    "默认关：snapshot 的 exposed=false；非 stop 拒绝；settings.patch 仍 unsupported",
+    async () => {
+      env = await TestEnv.create("workflow-protocol-off");
+      const core = await env.startCore();
+      const snap = ok(await core.request({ type: "workflow.snapshot" }));
+      const data = snap.data as any;
+      expect(data.v).toBe(1);
+      expect(data.exposed).toBe(false);
+      expect(Array.isArray(data.runs)).toBe(true);
+      expect(Array.isArray(data.savedCommands)).toBe(true);
+
+      const paused = ok(await core.request({ type: "workflow.pause", id: "wf-1" }));
+      expect((paused.data as any).ok).toBe(false);
+      expect(String((paused.data as any).error)).toContain("工作流未开启");
+
+      const stopped = ok(await core.request({ type: "workflow.stop", id: "wf-1" }));
+      expect((stopped.data as any).ok).toBe(false);
+
+      fail(await core.request({ type: "settings.patch", patch: { showReasoning: false } }));
+      expect(core.nonJsonStdout).toEqual([]);
+    },
+    TIMEOUT,
+  );
+});

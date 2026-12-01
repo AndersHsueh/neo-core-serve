@@ -41,6 +41,7 @@ import { CLASSIFIER_NAMES, isClassifierName } from "../classifier/index.ts";
 import { contentText } from "../llm.ts";
 import { toolNames } from "../tools/index.ts";
 import { formatContextVisibility, type ToolVisibility } from "../prompt/visibility.ts";
+import { handleWorkflowsCommand } from "../workflow/command.ts";
 
 /** 命令结果（与 serve/types.ts CommandOutcome 结构一致；不 import serve）。 */
 export interface CommandResult {
@@ -83,6 +84,8 @@ export interface CommandSpec {
   description: string;
   /** false = 只读；true/函数 = 轮次运行中必须拒绝（M2）。 */
   mutates: boolean | ((args: string[]) => boolean);
+  /** 协议版本；缺省 1.2。 */
+  since?: string;
   run(ctx: CommandContext, args: string[]): Promise<CommandResult>;
 }
 
@@ -521,6 +524,23 @@ export const COMMANDS: CommandSpec[] = [
       ]);
     },
   },
+  {
+    name: "workflows",
+    aliases: [],
+    group: "tools",
+    args: [
+      { name: "action", type: "string", required: false, description: "pause / resume / stop / save，缺省为查看" },
+      { name: "id", type: "string", required: false, description: "工作流 id" },
+      { name: "name", type: "string", required: false, description: "保存时的名字" },
+    ],
+    description: "查看、暂停、继续、停止或保存工作流",
+    mutates: (args) => {
+      const sub = (args[0] ?? "").toLowerCase();
+      return sub === "pause" || sub === "resume" || sub === "stop" || sub === "save";
+    },
+    since: "1.3",
+    run: handleWorkflowsCommand,
+  }
 ];
 
 /* ------------------------------------------------------------------ */
@@ -609,7 +629,7 @@ export function generateCommandsJson(generatedAt: string = new Date().toISOStrin
     description: c.description,
     // 客户端可在轮次运行中提前禁用会改状态的命令（true 含「条件变化」保守取值）。
     mutates: typeof c.mutates === "function" ? true : c.mutates,
-    since: "1.2",
+    since: c.since ?? "1.2",
     core: true,
   }));
   return { schemaVersion: COMMANDS_SCHEMA_VERSION, generatedAt, commands };

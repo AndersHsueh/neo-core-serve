@@ -32,6 +32,7 @@ import {
   type RetryConfig,
   type McpPromptConfig,
   type McpServerMetering,
+  type ExperimentalConfig,
 } from "./types.ts";
 import { DEFAULT_MCP_CONFIG } from "../prompt/mcpMetering.ts";
 import { DEFAULT_SELECTION_CONFIG, TIER_ORDER, type PromptSelectionConfig } from "../prompt/select.ts";
@@ -557,3 +558,14 @@ export function applyModelTarget(cfg: Config, target: ModelTarget): void {
 }
 
 
+
+/**
+ * settings.json 顶层 `experimental` 段。只把布尔读出来。
+ * 开不开工作流不在这里决定（见 workflow/flag.ts）。
+ */
+export function resolveExperimental(raw: unknown): ExperimentalConfig {
+  const exp = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  return {
+    workflows: exp["workflows"] === true,
+  };
+}

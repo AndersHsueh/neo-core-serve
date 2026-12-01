@@ -81,6 +81,11 @@ const COMMAND_TYPES = new Set<ClientCommand["type"]>([
   "transcript.fetch",
   "usage.summary",
   "ping",
+  "workflow.snapshot",
+  "workflow.pause",
+  "workflow.resume",
+  "workflow.stop",
+  "workflow.save",
 ]);
 
 /** 会话事件的最小字段校验。深层结构（diff、usage）由渲染层防御。 */
@@ -311,6 +316,19 @@ export function decodeClientMessage(raw: unknown): DecodeResult<ClientCommand> {
     case "transcript.fetch": {
       if ("fromSeq" in command && !isNum(command["fromSeq"])) return fail("transcript.fetch: bad fromSeq");
       if ("limit" in command && !isNum(command["limit"])) return fail("transcript.fetch: bad limit");
+      break;
+    }
+    case "workflow.snapshot":
+    case "workflow.pause":
+    case "workflow.resume":
+    case "workflow.stop":
+    case "workflow.save": {
+      const r = optionalSession();
+      if (!r.ok) return r;
+      if ("id" in command && !isStr(command["id"])) return fail(`command ${type}: bad id`);
+      if (type === "workflow.save" && "name" in command && !isStr(command["name"])) {
+        return fail("command workflow.save: bad name");
+      }
       break;
     }
     default:

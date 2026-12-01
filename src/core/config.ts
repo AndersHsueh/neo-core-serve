@@ -40,6 +40,7 @@ import {
   type ProviderType,
   type RetryConfig,
   type RouteConfig,
+  type ExperimentalConfig,
 } from "./config/types.ts";
 import {
   ConfigError,
@@ -60,6 +61,7 @@ import {
   resolvePasteConfig,
   resolveRetryConfig,
   resolveShellConfig,
+  resolveExperimental,
   parseFallbackTarget,
   applyModelTarget,
   windowSourceFor,
@@ -104,6 +106,7 @@ export type {
   ProviderType,
   RetryConfig,
   RouteConfig,
+  ExperimentalConfig,
 };
 
 
@@ -323,6 +326,7 @@ export function loadConfig(overrides: Partial<Config> = {}, options: LoadConfigO
     systemPrompt: resolveSystemPromptConfig(raw["system_prompt"]),
     mcpServers: resolveMcpServersForPrompt(raw["mcpServers"]),
     mcp: resolveMcpPromptConfig(raw["mcp"]),
+    experimental: resolveExperimental(raw["experimental"]),
     ...overrides,
   };
 

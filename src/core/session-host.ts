@@ -89,6 +89,16 @@ import * as mailboxState from "./mailbox/state.ts";
 import { decideInbound, formatIncomingFrame } from "./mailbox/inbound.ts";
 import { mailboxRoot } from "./mailbox/types.ts";
 import { ProtocolIO } from "./protocol-io.ts";
+import { runWorkflowTool } from "./workflow/tool.ts";
+import {
+  announceWorkflowIfExposed,
+  controlSessionWorkflow,
+  installSessionWorkflows,
+  readSessionWorkflowSnapshot,
+  sessionWorkflowFlags,
+  shutdownSessionWorkflows,
+} from "./workflow/session.ts";
+import { activeWorkflowRuntime } from "./workflow/runtime.ts";
 import {
   lockDir as lockDirPath,
   sessionPath as sessionPathOf,
@@ -471,6 +481,7 @@ class SessionHost implements HostPort {
           makeTaskTool({ run: (prompt, tier, ctx) => runSubagent(this.agent, prompt, tier, ctx) }),
         ),
       );
+      releases.push(registerTool(runWorkflowTool));
       releases.push(registerWikiTools(registerTool));
       if (this.memory) {
         const mem = this.memory;
@@ -563,7 +574,7 @@ class SessionHost implements HostPort {
             // 写回是增强项
           }
         },
-        pollInbox: this.mailbox ? () => this.pollInbox() : undefined,
+        pollInbox: () => this.pollInbox(),
         readGoal: this.mailbox ? () => this.readGoal() : undefined,
       });
 
@@ -586,6 +597,19 @@ class SessionHost implements HostPort {
           // 记忆是增强项
         }
       }
+
+      installSessionWorkflows({
+        agent: this.agent,
+        cfg: this.cfg,
+        interactive: true,
+        ui: {
+          info: (message) =>
+            this.emit(
+              { type: "banner", blockId: this.newId("banner"), at: this.now(), level: "info", text: message },
+              true,
+            ),
+        },
+      });
 
       this.repairCrashTail();
 
@@ -1057,6 +1081,7 @@ class SessionHost implements HostPort {
     let stats: Awaited<ReturnType<Agent["send"]>> | null = null;
     let failure: Error | null = null;
     try {
+      this.injectWorkflowResults();
       stats = await this.agent.send(input);
     } catch (e) {
       failure = e as Error;
@@ -1297,6 +1322,22 @@ class SessionHost implements HostPort {
     return this.io.resolveApproval(blockId, decision);
   }
 
+  workflowSnapshot(): { v: number; exposed: boolean; runs: unknown[]; savedCommands: string[] } {
+    const flags = sessionWorkflowFlags({
+      mode: this.mode,
+      nonInteractive: this.agent?.opt.nonInteractive === true,
+      isSubagent: false,
+    });
+    return readSessionWorkflowSnapshot(this.cfg, flags);
+  }
+
+  workflowControl(
+    action: "pause" | "resume" | "stop" | "save",
+    args: { id?: string; name?: string },
+  ): { ok: true; id: string } | { ok: false; error: string } {
+    return controlSessionWorkflow(action, args, this.cfg);
+  }
+
   answerQuestion(blockId: string, keys: string[], custom?: string): boolean {
     return this.io.answerQuestion(blockId, keys, custom);
   }
@@ -1311,6 +1352,15 @@ class SessionHost implements HostPort {
       // 状态同步失败不影响模式切换
     }
     this.emitMeta();
+    if (this.agent) {
+      announceWorkflowIfExposed(this.agent, this.cfg, {
+        info: (message) =>
+          this.emit(
+            { type: "banner", blockId: this.newId("banner"), at: this.now(), level: "info", text: message },
+            true,
+          ),
+      });
+    }
   }
 
   rename(title: string): void {
@@ -1583,8 +1633,9 @@ class SessionHost implements HostPort {
   /* ------------------------------------------------------------------ */
 
   private pollInbox(): string[] {
+    const frames: string[] = this.takeWorkflowInjections();
     const mb = this.mailbox;
-    if (!mb) return [];
+    if (!mb) return frames;
     try {
       const envs = mb.poll((env) =>
         decideInbound(this.cfg.crossSessionInbound, this.mode, env.from.mode),
@@ -1596,9 +1647,22 @@ class SessionHost implements HostPort {
           // ignore
         }
       }
-      return envs.map((env) => formatIncomingFrame(env));
+      frames.push(...envs.map((env) => formatIncomingFrame(env)));
+      return frames;
     } catch {
-      return [];
+      return frames;
+    }
+  }
+
+  private takeWorkflowInjections(): string[] {
+    return activeWorkflowRuntime()?.takeInjections() ?? [];
+  }
+
+  private injectWorkflowResults(): void {
+    const messages = this.takeWorkflowInjections();
+    if (messages.length === 0 || !this.agent) return;
+    for (const text of messages) {
+      this.agent.messages.push({ role: "user", content: text });
     }
   }
 
@@ -1649,7 +1713,8 @@ class SessionHost implements HostPort {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    this.io?.abortPending("shutdown");
+    this.io?.abortPending("shutdown", { includeSticky: true });
+    shutdownSessionWorkflows();
     const turn = this.turn;
     if (turn) {
       turn.cause = "shutdown";

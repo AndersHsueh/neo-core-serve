@@ -116,14 +116,14 @@ describe.skipIf(!available || !capable)("Hub 多会话", () => {
     const client = await connect(token);
     const ready = await client.ready();
     expect(ready.v).toBe(1);
-    expect(ready.protocolVersion).toBe("1.2");
+    expect(ready.protocolVersion).toBe("1.3");
     expect(ready.capabilities).toContain("sessions");
     expect(ready.user).toMatchObject({ id: "local", role: "owner" });
 
     const health = await h.health();
     expect(health["ok"]).toBe(true);
     expect(health["mode"]).toBe("hub");
-    expect(health["protocolVersion"]).toBe("1.2");
+    expect(health["protocolVersion"]).toBe("1.3");
     expect(typeof health["sessions"]).toBe("number");
     expect(JSON.stringify(health)).not.toContain(token);
 

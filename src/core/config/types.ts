@@ -176,6 +176,12 @@ export const DEFAULT_RETRY_CONFIG: RetryConfig = {
   streamIdleTimeoutMs: 120_000,
 };
 
+
+/** settings.json 顶层 `experimental` 段。只把布尔读出来。 */
+export interface ExperimentalConfig {
+  workflows?: boolean;
+}
+
 export interface Config {
   /** 当前选中的 provider（已解析为具体值）。 */
   providerName: string;
@@ -241,6 +247,12 @@ export interface Config {
   /** 主模型请求失败后的有序备用链。缺省 / [] = 禁用。执行由 ModelFallbackController 负责，只作用于主请求。 */
   modelFallback: ModelTarget[];
   settingsPath: string | null;
+  /**
+   * settings.json 顶层 `experimental` 段（只读）。
+   * 开不开工作流不在这里决定，见 workflow/flag.ts 的三级判定。
+   * 实现不得写入 ~/.neo/settings.json。
+   */
+  experimental?: ExperimentalConfig;
   /**
    * 全局技能库路径。默认 ~/.neo/skills。
    * 独立字段而非在 skills.ts 里硬编码 homedir()：测试必须能注入沙箱路径，

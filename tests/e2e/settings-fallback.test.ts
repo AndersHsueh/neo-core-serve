@@ -65,7 +65,7 @@ describe.skipIf(!available)("~/.neo/settings.json 回落", () => {
       expect(existsSync(join(env.dirs.home, ".neo", "settings.json")), "用户级 settings.json 未写入").toBe(true);
       const ready = await core.ready();
       expect(ready.v).toBe(1);
-      expect(ready.protocolVersion).toBe("1.2");
+      expect(ready.protocolVersion).toBe("1.3");
 
       const res = await core.requestOk({ type: "settings.get" });
       const settings = (res.data as any)?.settings;
