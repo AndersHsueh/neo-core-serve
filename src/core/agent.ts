@@ -32,6 +32,7 @@ import {
   type TurnStats,
 } from "./agent/types.ts";
 import { previewArgs } from "./agent/format.ts";
+import { imageFlushMessage } from "./agent/images.ts";
 import {
   budgetMessage,
   dropTransientMessage,
@@ -762,6 +763,8 @@ export class Agent {
 
         const ctx = this.makeCtx(signal);
 
+        // 本批工具产出的视觉附件；整轮 tool 消息回填完后一次性 flush（见 agent/images.ts）。
+        const batchImages: string[] = [];
         for (const call of res.toolCalls) {
           toolCalls++;
           const name = call.function.name;
@@ -809,7 +812,12 @@ export class Agent {
             name,
             content: r.output,
           });
+          if (r.images) batchImages.push(...r.images);
         }
+
+        // 视觉附件 flush：必须在全部 tool 响应之后（协议要求），理由见 agent/images.ts。
+        const flushMsg = imageFlushMessage(batchImages);
+        if (flushMsg) this.messages.push(flushMsg);
 
         // ---- 工具循环收口：安全切点，处理 compact_ctx 登记的压缩请求 ----
         // 必须等全部 tool 结果回填完毕（assistant(tool_calls) 配对完整）才能压缩，

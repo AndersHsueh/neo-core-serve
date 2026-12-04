@@ -5,23 +5,30 @@
  * **工具真的接上了**：越界读 /etc/passwd、越界写 ../../escaped.txt 必须变成
  * 可见的工具错误（tool.end state=error，输出说明拒绝原因），且不产生副作用。
  *
- * 探针：`src/core/tools/index.ts` 出现 PathPolicy 接线才启用（v0.0.1 的
+ * 探针：`src/core/tools/` 下出现 PathPolicy 接线才启用（v0.0.1 的
  * read_file 直接 resolve 后读，未做 cwd 约束，因此该用例在接线前必须红/跳过）。
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { TestEnv, serveStdioAvailable } from "../helpers.ts";
 
 const available = await serveStdioAvailable();
-const TOOLS_FILE = join(import.meta.dir, "../../src/core/tools/index.ts");
+const TOOLS_DIR = join(import.meta.dir, "../../src/core/tools");
 
 async function pathPolicyIntegrated(): Promise<boolean> {
   if (!existsSync(join(import.meta.dir, "../../src/core/path.ts"))) return false;
   try {
-    const src = await readFile(TOOLS_FILE, "utf8");
-    return /PathPolicy|createPathPolicy|pathPolicy/.test(src);
+    // 工具层把 PathPolicy 接线拆到了多个文件（fsPaths.ts / readFile.ts），
+    // 逐个扫比盯死 index.ts 更准 —— 只看 index.ts 会把「接线还在、只是搬了文件」
+    // 误判成「未接入」。匹配的是真实调用（pathPolicyFor(...)），不是注释里的字样。
+    for (const name of await readdir(TOOLS_DIR)) {
+      if (!name.endsWith(".ts")) continue;
+      const src = await readFile(join(TOOLS_DIR, name), "utf8");
+      if (/pathPolicyFor\s*\(|createPathPolicy\s*\(/.test(src)) return true;
+    }
+    return false;
   } catch {
     return false;
   }

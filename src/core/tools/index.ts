@@ -2,9 +2,13 @@
  * 工具集：文件系统 + 检索 + shell + 网络。
  *
  * 约定：
- *  - 每个工具实现 ToolImpl，execute 返回字符串（给模型看的文本）或抛 ToolError。
- *  - 结果统一在 dispatch() 中按配置截断，避免撑爆上下文。
+ *  - 每个工具实现 ToolImpl，execute 返回字符串（给模型看的文本）或
+ *    { text, images? }（文本 + 视觉附件 data URL），或抛 ToolError。
+ *  - 结果统一在 dispatch() 中按配置截断，避免撑爆上下文；
+ *    images 单独透传，不计入文本预算（图片 token 由 estimateTokens 承担）。
  *  - write_file / edit_file / shell 默认需要用户批准，由上层注入 approver。
+ *
+ * 路径解析在 ./fsPaths.ts（PathPolicy 唯一入口）；read_file 在 ./readFile.ts。
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, readdirSync, type Dirent } from "node:fs";
 import { dirname, resolve, join, relative, sep } from "node:path";
@@ -13,70 +17,28 @@ import type { Config } from "../config.ts";
 import { describeSource, insideGlobalSkills, isRealDir, listSkillFiles, resolveSkill } from "../skills.ts";
 import { insideRawDir } from "../wiki/paths.ts";
 import { ToolError, isNotExecuted, notExecuted, type ToolCtx, type ToolImpl, type ToolKind, type DispatchResult } from "./types.ts";
-import { MAX_READ, staleWriteModelReason, staleWriteUserNotice } from "./fileFreshness.ts";
+import { staleWriteModelReason, staleWriteUserNotice } from "./fileFreshness.ts";
 import { webSearchTool } from "./webSearch.ts";
 import { toolTmpDir } from "../runtimeTmp.ts";
 import { shellMarks } from "./shellMarks.ts";
 import { listSearchFiles } from "./fileList.ts";
 import { getShell, prepareShellInvocation, shellErrorHint } from "../shell.ts";
-import { PathDeniedError, pathPolicyFor } from "../path.ts";
+import { absRead, absWrite, requireDir, requireFile } from "./fsPaths.ts";
+import { readFile } from "./readFile.ts";
 
 // 基础类型与注册表在 ./types.ts（叶子模块，解开 task → agent → tools 循环依赖）。
 // 这里 re-export 保持既有导入路径不变。
 export { ToolError } from "./types.ts";
-export type { ToolCtx, ToolImpl, ToolKind, DispatchResult } from "./types.ts";
+export type { ToolCtx, ToolImpl, ToolKind, DispatchResult, ToolOutput } from "./types.ts";
 
 /* ------------------------------------------------------------------ */
-/* 路径处理                                                            */
+/* 写工具守卫                                                          */
 /* ------------------------------------------------------------------ */
 
-/**
- * 把 PathPolicy 的拒绝翻成对模型友好的 ToolError。
- *
- * - missing（文件/父目录不存在）保留原始文案（模型看得懂，也方便改路径重试）；
- * - outside/symlink/invalid 统一加「拒绝访问」前缀（工具层负样本断言该前缀）。
+/*
+ * 路径解析助手（absRead / absWrite / requireFile / requireDir / toToolPathError）
+ * 已移到 ./fsPaths.ts —— read_file 独立成模块后两者共用同一套 PathPolicy 接线。
  */
-function toToolPathError(e: PathDeniedError): ToolError {
-  if (e.kind === "missing") return new ToolError(e.message);
-  return new ToolError(`拒绝访问：${e.message}`);
-}
-
-/** 读路径：存在性 + realpath + 必须位于 cwd（或显式豁免的用户级目录）内。 */
-function absRead(ctx: ToolCtx, p: string): string {
-  if (!p || typeof p !== "string") throw new ToolError("缺少 path 参数");
-  try {
-    return pathPolicyFor(ctx.cfg).resolveRead(p);
-  } catch (e) {
-    if (e instanceof PathDeniedError) throw toToolPathError(e);
-    throw e;
-  }
-}
-
-/** 写路径：目标可不存在，但父目录必须存在且 realpath 在边界内。 */
-function absWrite(ctx: ToolCtx, p: string): string {
-  if (!p || typeof p !== "string") throw new ToolError("缺少 path 参数");
-  try {
-    return pathPolicyFor(ctx.cfg).resolveWrite(p);
-  } catch (e) {
-    if (e instanceof PathDeniedError) throw toToolPathError(e);
-    throw e;
-  }
-}
-
-
-function requireFile(p: string): string {
-  if (!existsSync(p)) throw new ToolError(`文件不存在: ${p}`);
-  const st = statSync(p);
-  if (!st.isFile()) throw new ToolError(`不是文件: ${p}`);
-  return p;
-}
-
-function requireDir(p: string): string {
-  if (!existsSync(p)) throw new ToolError(`目录不存在: ${p}`);
-  const st = statSync(p);
-  if (!st.isDirectory()) throw new ToolError(`不是目录: ${p}`);
-  return p;
-}
 
 /**
  * 写工具守卫：禁止经软链穿透写入全局技能库（技能是只读资源）。
@@ -123,50 +85,8 @@ function shortArgs(args: Record<string, unknown>, keys: string[]): string {
 }
 
 /* ------------------------------------------------------------------ */
-/* read_file                                                           */
+/* read_file（见 ./readFile.ts）                                        */
 /* ------------------------------------------------------------------ */
-
-const readFile: ToolImpl = {
-  sensitive: false,
-  kind: "evidence",
-  spec: {
-    type: "function",
-    function: {
-      name: "read_file",
-      description:
-        "读取文本文件内容。返回带行号的内容（cat -n 风格）。可指定 offset/limit 分页读取大文件。",
-      parameters: {
-        type: "object",
-        properties: {
-          path: { type: "string", description: "文件路径，相对路径基于工作目录" },
-          offset: { type: "integer", description: "起始行号（1 起），默认 1" },
-          limit: { type: "integer", description: "最多读取行数，默认 2000" },
-        },
-        required: ["path"],
-      },
-    },
-  },
-  execute(args, ctx) {
-    const path = absRead(ctx, String(args["path"] ?? ""));
-    requireFile(path);
-    const offset = Math.max(1, Number(args["offset"] ?? 1) || 1);
-    const limit = Math.max(1, Number(args["limit"] ?? 2000) || 2000);
-
-    const st = statSync(path);
-    if (st.size > MAX_READ) throw new ToolError(`文件过大 (${st.size} bytes)，请用 offset/limit 分段读取`);
-
-    const raw = readFileSync(path, "utf8");
-    const all = raw.split("\n");
-    const slice = all.slice(offset - 1, offset - 1 + limit);
-    const body = slice.map((l, i) => `${String(offset + i).padStart(5, " ")}\t${l}`).join("\n");
-    const more = all.length > offset - 1 + limit ? `\n\n[还有 ${all.length - (offset - 1 + limit)} 行未显示]` : "";
-    // 完整读取才记账：从第 1 行起且切片覆盖全部行（结果中没有「还有 N 行未显示」）。
-    if (offset === 1 && more === "") {
-      ctx.fileFreshness?.recordCompleteRead(path, raw);
-    }
-    return `${body}${more}`;
-  },
-};
 
 /* ------------------------------------------------------------------ */
 /* write_file                                                          */
@@ -989,7 +909,17 @@ export async function dispatch(
   try {
     ctx.signal?.throwIfAborted();
     const out = await impl.execute(args, ctx);
-    return limitOutput(out, ctx.cfg.toolOutputLimit, ctx);
+    // ToolOutput 的 text 走原有截断/落盘管线；
+    // images 单独透传（不入 limitOutput 文本预算，图片 token 由 estimateTokens 承担）。
+    if (typeof out === "string") {
+      return limitOutput(out, ctx.cfg.toolOutputLimit, ctx);
+    }
+    const limited = limitOutput(out.text, ctx.cfg.toolOutputLimit, ctx);
+    const images = out.images ?? [];
+    if (images.length > 0 && limited.ok) {
+      return { ...limited, images };
+    }
+    return limited;
   } catch (e) {
     if (e instanceof ToolError) {
       return {

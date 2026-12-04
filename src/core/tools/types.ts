@@ -123,7 +123,26 @@ export interface ToolImpl {
   sensitive: boolean;
   /** 手段/目标分层。缺省视为 "neither"（不参与偏离判定）。 */
   kind?: ToolKind;
-  execute: (args: Record<string, unknown>, ctx: ToolCtx) => Promise<string> | string;
+  /**
+   * 纯文本结果，或 { text, images? } —— images 是 data URL 数组，
+   * 由主循环在整轮 tool 消息回填完毕后追加的 user 消息里交给模型。
+   * 返回纯 string 的工具行为完全不变。
+   */
+  execute: (
+    args: Record<string, unknown>,
+    ctx: ToolCtx,
+  ) => Promise<string | ToolOutput> | string | ToolOutput;
+}
+
+/**
+ * 工具输出：文本 + 可选视觉附件。
+ * images 与 text 同源（同一次 read_file 调用产出），模型看到的是
+ * 「文本说明 + 紧随的图片」—— 挂点在 agent 工具循环收口处的图片 flush。
+ */
+export interface ToolOutput {
+  text: string;
+  /** data URL 数组（data:image/…;base64,…）；空/缺省 = 无图。 */
+  images?: string[];
 }
 
 export interface DispatchResult {
@@ -135,4 +154,10 @@ export interface DispatchResult {
    * 必须区别于「跑了但失败」。缺省（undefined）视为已执行。
    */
   executed?: boolean;
+  /**
+   * 视觉附件：本次工具调用产出的 data URL 图片。
+   * dispatch 只在 ok:true 且非空时携带；主循环在整轮 tool 消息回填完毕后
+   * 追加一条 user 消息交给模型。不参与 limitOutput 的文本预算。
+   */
+  images?: string[];
 }
