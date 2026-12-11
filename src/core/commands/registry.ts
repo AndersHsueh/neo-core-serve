@@ -29,6 +29,7 @@ import type { Config, ModelTier } from "../config.ts";
 import {
   MODEL_TIERS,
   describeRoute,
+  isImplemented,
   maskKey,
   normalizeTierName,
   switchProvider,
@@ -144,6 +145,21 @@ function tierShortcut(target: ModelTier): CommandSpec["run"] {
   return async (ctx) => switchTierTo(ctx, target);
 }
 
+/**
+ * /tier 列表里，这一档切过去之后实际会用的模型。
+ * 手动指定过供应商时，列出的是该供应商自己的档位模型，不是路由表。
+ */
+function tierListing(cfg: Config, tier: ModelTier): string {
+  const pinned = cfg.manualProvider;
+  if (!pinned) return describeRoute(cfg, tier);
+  const p = cfg.providers.find((x) => x.name === pinned);
+  if (!p) return describeRoute(cfg, tier);
+  const model = p.models[tier];
+  if (!model) return `${pinned} / （该档无模型，保持 ${cfg.model || "当前模型"}）`;
+  const okTag = isImplemented(p.type) ? "" : " (未接入)";
+  return `${pinned} / ${model}${okTag}`;
+}
+
 async function switchTierTo(ctx: CommandContext, target: ModelTier): Promise<CommandResult> {
   const cfg = ctx.cfg;
   const from = cfg.modelTier as Tier;
@@ -160,7 +176,12 @@ async function switchTierTo(ctx: CommandContext, target: ModelTier): Promise<Com
   const blocks: ViewBlock[] = [
     { kind: "text", text: `档位 → ${tierChoiceLabel(cfg.modelTier)}（${cfg.providerName} / ${cfg.model}）` },
   ];
-  if (r.degraded && r.note) blocks.push({ kind: "notice", level: "warn", text: r.note });
+  if (r.degraded && r.note) {
+    blocks.push({ kind: "notice", level: "warn", text: r.note });
+  } else if (r.note) {
+    // 非降级说明（手动供应商缺该档模型）：普通提示，不是警告。
+    blocks.push({ kind: "notice", level: "info", text: r.note });
+  }
   return ok(blocks, { tier: cfg.modelTier as Tier, provider: cfg.providerName, model: cfg.model });
 }
 
@@ -363,7 +384,7 @@ export const COMMANDS: CommandSpec[] = [
       if (raw === "") {
         const items = MODEL_TIERS.map((t) => ({
           k: `${t === ctx.cfg.modelTier ? "●" : "○"} ${tierChoiceLabel(t)}`,
-          v: describeRoute(ctx.cfg, t),
+          v: tierListing(ctx.cfg, t),
         }));
         return ok([{ kind: "kv", items }]);
       }
@@ -466,7 +487,8 @@ export const COMMANDS: CommandSpec[] = [
         }));
         return ok([{ kind: "kv", items }]);
       }
-      const r = switchProvider(cfg, arg);
+      // 用户显式切换供应商 = 手动指定：之后的档位变化不再按路由表换供应商。
+      const r = switchProvider(cfg, arg, { manual: true });
       if (!r.ok) return fail("conflict", r.error);
       ctx.agent.noteModelChange(cfg);
       ctx.emitMeta();

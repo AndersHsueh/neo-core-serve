@@ -70,6 +70,7 @@ import {
   num,
   type Raw,
 } from "./config/parse.ts";
+import { applyManualProviderTier, bindResolvedProvider } from "./config/tierApply.ts";
 
 export {
   DEFAULT_OUTPUT_PROBE,
@@ -291,6 +292,8 @@ export function loadConfig(overrides: Partial<Config> = {}, options: LoadConfigO
     model: str(env["NEO_MODEL"], routeModel(routes[tier], providers, tier)),
     providers,
     routes,
+    /** 会话内手动指定的供应商。启动时为空；/provider 成功后写入。不写回 settings，不持久化。 */
+    manualProvider: null,
     classifierModel,
     classifierProvider,
     legacyFormat,
@@ -345,19 +348,23 @@ function routeModel(
 }
 
 /**
- * 把当前配置切到指定档位对应的目标 {provider, model}。
+ * 把当前配置切到指定档位。
  *
- * 这是跨供应商调度的关键：档位不是「当前 provider 下的模型名」，
- * 而是「provider + model」的绑定。切档可能连带换供应商。
+ * 没有手动指定供应商时，档位是「provider + model」的绑定，切档可能连带换供应商。
+ * `cfg.manualProvider` 有值时（/provider 命令）只改档位和该供应商自己的模型，
+ * 直到用户再次手动指定供应商，或会话结束（manualProvider 不持久化）。
  *
  * 降级策略：目标 provider 的协议若未接入，按 fallbackAllowed 决定
  * 是静默回落 default 档还是报错。默认允许回落 —— 整个设计的地基是
  * 「default 永远能调通」，所以它必须承担兜底职责。
+ * 手动指定的供应商不走这条降级：降级会把会话拉到 default 路由的另一家供应商。
  */
 export function applyTier(
   cfg: Config,
   tier: ModelTier,
 ): { ok: true; degraded: boolean; note?: string } | { ok: false; error: string } {
+  if (cfg.manualProvider) return applyManualProviderTier(cfg, tier);
+
   const route = cfg.routes[tier];
   if (!route) return { ok: false, error: `未知档位 ${tier}` };
 
@@ -388,16 +395,7 @@ export function applyTier(
         error: `档位 ${tier} 不可用，且 default 档位也不可用，无法降级。`,
       };
     }
-    cfg.modelTier = "default";
-    cfg.providerName = defProv.name;
-    cfg.providerType = defProv.type;
-    cfg.apiKey = defProv.apiKey;
-    cfg.baseUrl = defProv.baseUrl;
-    cfg.model = routeModel(defRoute, cfg.providers, "default");
-    cfg.maxTokens = defProv.maxTokens ?? cfg.globalDefaults.maxTokens;
-    cfg.temperature = defProv.temperature ?? cfg.globalDefaults.temperature;
-    cfg.contextWindow = defProv.contextWindow ?? cfg.globalDefaults.contextWindow;
-    cfg.configuredContextWindow = cfg.contextWindow;
+    bindResolvedProvider(cfg, defProv, "default", routeModel(defRoute, cfg.providers, "default"));
     return {
       ok: true,
       degraded: true,
@@ -405,16 +403,7 @@ export function applyTier(
     };
   }
 
-  cfg.modelTier = tier;
-  cfg.providerName = target.name;
-  cfg.providerType = target.type;
-  cfg.apiKey = target.apiKey;
-  cfg.baseUrl = target.baseUrl;
-  cfg.model = routeModel(route, cfg.providers, tier);
-  cfg.maxTokens = target.maxTokens ?? cfg.globalDefaults.maxTokens;
-  cfg.temperature = target.temperature ?? cfg.globalDefaults.temperature;
-  cfg.contextWindow = target.contextWindow ?? cfg.globalDefaults.contextWindow;
-  cfg.configuredContextWindow = cfg.contextWindow;
+  bindResolvedProvider(cfg, target, tier, routeModel(route, cfg.providers, tier));
   return { ok: true, degraded: false };
 }
 
@@ -440,10 +429,18 @@ export function describeRoute(cfg: Config, tier: ModelTier): string {
  * 切换 provider。会重算 model / baseUrl / apiKey 及该 provider 覆盖的运行时参数。
  *
  * 档位保持不变，但 model 改为「该 provider 在当前档位下的模型」。
- * 注意这与 applyTier 不同：applyTier 是「档位决定 provider」，
- * 这里是「provider 决定模型」—— 手动指定供应商时应当听用户的，不走路由表。
+ * 注意这与 applyTier 不同：未手动指定时 applyTier 是「档位决定 provider」，
+ * 这里是「provider 决定模型」。
+ *
+ * `opts.manual`：用户明确选了这家（/provider 命令）。成功后写入 `cfg.manualProvider`，
+ * 之后的档位变化不再按路由表换供应商。
+ * 不带 manual 时不改 manualProvider（也不清除已有的 manualProvider）。
  */
-export function switchProvider(cfg: Config, name: string): { ok: true } | { ok: false; error: string } {
+export function switchProvider(
+  cfg: Config,
+  name: string,
+  opts?: { manual?: boolean },
+): { ok: true } | { ok: false; error: string } {
   const target = cfg.providers.find((p) => p.name === name);
   if (!target) {
     const names = cfg.providers.map((p) => p.name).join(", ");
@@ -461,17 +458,8 @@ export function switchProvider(cfg: Config, name: string): { ok: true } | { ok: 
     };
   }
 
-  const g = cfg.globalDefaults;
-  cfg.providerName = target.name;
-  cfg.providerType = target.type;
-  cfg.apiKey = target.apiKey;
-  cfg.baseUrl = target.baseUrl;
-  cfg.model = target.models[cfg.modelTier];
-  // provider 没覆盖的项回落到全局默认，而不是沿用上一个 provider 的值
-  cfg.maxTokens = target.maxTokens ?? g.maxTokens;
-  cfg.temperature = target.temperature ?? g.temperature;
-  cfg.contextWindow = target.contextWindow ?? g.contextWindow;
-  cfg.configuredContextWindow = cfg.contextWindow;
+  bindResolvedProvider(cfg, target, cfg.modelTier, target.models[cfg.modelTier]);
+  if (opts?.manual) cfg.manualProvider = target.name;
 
   return { ok: true };
 }

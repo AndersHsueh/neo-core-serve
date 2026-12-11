@@ -382,7 +382,7 @@ export class Agent {
       from: before,
       to: cfg.modelTier,
       reason: decision.reason,
-      ...(r.degraded && r.note ? { degraded: r.note } : {}),
+      ...(r.note ? (r.degraded ? { degraded: r.note } : { note: r.note }) : {}),
     };
     // v0.4.2：切档在请求前发生，UI 也必须在这一刻知道 —— 不能等 turn 结束才提示。
     this.opt.onEvent?.({ type: "tier_switch", data: switchInfo });

@@ -1228,7 +1228,7 @@ class SessionHost implements HostPort {
         return;
       }
       case "tier_switch": {
-        const d = e.data as { from: ModelTier; to: ModelTier; reason: string; degraded?: string };
+        const d = e.data as { from: ModelTier; to: ModelTier; reason: string; degraded?: string; note?: string };
         const at = this.now();
         this.emit({ type: "tier.switch", from: d.from as Tier, to: d.to as Tier, reason: d.reason, at }, true);
         this.emitMeta();
@@ -1240,6 +1240,18 @@ class SessionHost implements HostPort {
               at,
               level: "warn",
               text: `档位降级：${d.degraded}`,
+            },
+            true,
+          );
+        } else if (d.note) {
+          // 非降级说明（手动供应商缺该档模型）：info 级 banner，与降级 warn 对称。
+          this.emit(
+            {
+              type: "banner",
+              blockId: this.newId("banner"),
+              at,
+              level: "info",
+              text: d.note,
             },
             true,
           );
