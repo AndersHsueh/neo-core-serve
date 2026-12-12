@@ -238,6 +238,11 @@ export interface MergeDropped {
   reason: string;
 }
 
+/** 真正落盘的状态（issue #155：deduped 不算写入）。 */
+export function isWritten(a: Pick<MergeApplied, "status">): boolean {
+  return a.status === "created" || a.status === "appended" || a.status === "split";
+}
+
 export interface MergeResult {
   applied: MergeApplied[];
   dropped: MergeDropped[];
