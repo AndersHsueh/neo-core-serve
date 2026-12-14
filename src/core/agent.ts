@@ -259,8 +259,8 @@ export class Agent {
   }
 
   reset(keepSystem = true): void {
-    const sys = this.messages[0];
-    this.messages = keepSystem && sys?.role === "system" ? [sys] : [];
+    this.capabilityStreak = this.consecutiveFailures = 0; // issue #156：/clear 回到普通会话，清派生计数，usage 累计保留（/cost 需要）。
+    this.messages = keepSystem && this.messages[0]?.role === "system" ? this.messages.slice(0, 1) : [];
     clearFileFreshness(this);
   }
 
