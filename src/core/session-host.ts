@@ -472,7 +472,8 @@ class SessionHost implements HostPort {
         questionTimeoutMs: this.questionTimeoutMs,
       });
 
-      this.classifier = new Classifier(this.cfg, "rule");
+      // 默认本地任务分类（smart）：零额外请求；hybrid/rule/llm/off 可用 /auto 切换。
+      this.classifier = new Classifier(this.cfg);
       this.checkpoint = new CheckpointStore({ cwd: this.cfg.cwd, sessionId: this.sessionId });
 
       // 工具注册（必须在 buildSystemPrompt 之前：可用工具行由 toolNames() 现取）。

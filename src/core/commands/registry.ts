@@ -326,6 +326,7 @@ export const COMMANDS: CommandSpec[] = [
         { k: "理由", v: last?.reason ?? "-" },
         { k: "当前生效", v: `${ctx.cfg.modelTier} → ${ctx.cfg.providerName} / ${ctx.cfg.model}` },
       ];
+      if (last?.elapsedMs !== undefined) items.push({ k: "分类耗时", v: `${Math.round(last.elapsedMs)}ms` });
       const failure = ctx.classifier.lastFailure;
       if (failure) items.push({ k: "上次失败", v: failure });
       return ok([{ kind: "kv", items }]);
@@ -526,9 +527,15 @@ export const COMMANDS: CommandSpec[] = [
         ]);
       }
       cfg.model = arg;
+      // 手选保护：手动指定模型后关闭自动分类，防止分类器把模型切走。
+      const autoOff = ctx.classifier.name !== "off";
+      if (autoOff) ctx.classifier.use("off", ctx.cfg);
       ctx.agent.noteModelChange(cfg);
       ctx.emitMeta();
-      return ok([{ kind: "text", text: `模型 → ${arg}` }], { model: arg });
+      return ok(
+        [{ kind: "text", text: autoOff ? `模型 → ${arg}（自动分类已关闭，/auto smart 可恢复）` : `模型 → ${arg}` }],
+        { model: arg },
+      );
     },
   },
   {

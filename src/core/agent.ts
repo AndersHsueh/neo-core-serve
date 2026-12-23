@@ -33,6 +33,7 @@ import {
 } from "./agent/types.ts";
 import { previewArgs } from "./agent/format.ts";
 import { imageFlushMessage } from "./agent/images.ts";
+import { previousHumanText, userMessage } from "./agent/userInput.ts";
 import {
   budgetMessage,
   dropTransientMessage,
@@ -348,6 +349,8 @@ export class Agent {
    */
   private async classifyTurn(
     userInput: string,
+    previous: string | undefined,
+    signal?: AbortSignal,
   ): Promise<TurnStats["tierSwitch"]> {
     const cls = this.opt.classifier;
     if (!cls) return null;
@@ -362,7 +365,9 @@ export class Agent {
       before,
       this.contextUsage(),
       this.consecutiveFailures,
+      { previous, signal },
     );
+    if (signal?.aborted) return null;
     if (!decision || decision.tier === before) {
       // 即便没切档，失败计数也该清零 —— 下一轮是新任务
       this.consecutiveFailures = 0;
@@ -434,7 +439,7 @@ export class Agent {
     this.lastCompact = null;
 
     // 分类在消息入队之前完成，这样本轮从一开始就用对模型
-    const tierSwitch = await this.classifyTurn(text);
+    const tierSwitch = await this.classifyTurn(text, previousHumanText(this.messages), signal);
     // 分类可能切 provider/model（v0.4.1 A2）：切完再解析当前模型的窗口事实。
     this.opt.refreshContextWindow?.();
     // 请求边界：窗口/来源/会话名/模型任何一项在上一轮之后变了，档位与正文都要重选。
@@ -461,17 +466,7 @@ export class Agent {
     // 回滚基线：opts.rollbackOnAbort 时，abort 返回前把历史截回 turnStart，
     // 本轮（含召回临时消息与 user 消息）整体作废 —— 面向「输入错了要重来」的场景。
     const startLen = turnStart;
-    this.messages.push(
-      images.length > 0
-        ? {
-            role: "user",
-            content: [
-              { type: "text", text },
-              ...images.map((url) => ({ type: "image_url" as const, image_url: { url } })),
-            ],
-          }
-        : { role: "user", content: text },
-    );
+    this.messages.push(userMessage({ text, images }, true));
 
     const specs: ToolSpec[] = this.toolSpecsFor();
     const maxIter = this.opt.cfg.maxToolIterations;

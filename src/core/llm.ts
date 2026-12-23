@@ -157,11 +157,13 @@ async function chatOnce(
   messages: Message[],
   tools: ToolSpec[] = [],
   respectLearned = true,
+  signal?: AbortSignal,
 ): Promise<StreamResult> {
   const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
     method: "POST",
     headers: authHeaders(cfg),
     body: JSON.stringify(buildBody(cfg, messages, tools, false, respectLearned)),
+    signal,
   });
   if (!res.ok) throw await describeError(res);
 
@@ -192,20 +194,24 @@ async function chatOnce(
  * 非流式请求。5xx 仍不在本函数重试（与抽出前一致）；
  * 仅对可解析输出上限夹紧、以及不透明 400 降到地板各重发一次。
  * 降级值不写入 learnedMaxTokens，避免单次观察污染后续请求。
+ * signal 中止不重试：调用方取消时立即抛出，供分类器等优化层安全回退。
  */
 export async function chat(
   cfg: Config,
   messages: Message[],
   tools: ToolSpec[] = [],
+  signal?: AbortSignal,
 ): Promise<StreamResult> {
   assertImplementedRequestProtocol(cfg);
+  signal?.throwIfAborted();
   let clamped = false;
   let opaqueDowngraded = false;
   let activeCfg = cfg;
   for (;;) {
     try {
-      return await chatOnce(activeCfg, messages, tools);
+      return await chatOnce(activeCfg, messages, tools, true, signal);
     } catch (e) {
+      signal?.throwIfAborted();
       const limit = clamped ? null : parseMaxTokensLimit(e, effectiveMaxTokens(activeCfg));
       if (limit !== null) {
         clamped = true;
