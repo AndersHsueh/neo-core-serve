@@ -23,6 +23,7 @@ import { toolTmpDir } from "../runtimeTmp.ts";
 import { shellMarks } from "./shellMarks.ts";
 import { listSearchFiles } from "./fileList.ts";
 import { getShell, prepareShellInvocation, shellErrorHint } from "../shell.ts";
+import { backupBeforeOverwrite, wrapAgentShellCommand, TrashGuardError } from "../trashGuard.ts";
 import { absRead, absWrite, requireDir, requireFile } from "./fsPaths.ts";
 import { readFile } from "./readFile.ts";
 
@@ -125,6 +126,14 @@ const writeFileTool: ToolImpl = {
     const ok = await ctx.approve("write_file", detail);
     if (!ok) return "用户拒绝了该操作，未写入文件。";
 
+    // issue #178：覆盖已有文件前必须留底；失败则停，不改原文件。
+    if (!isNew) {
+      try {
+        backupBeforeOverwrite(path);
+      } catch (e) {
+        throw new ToolError(e instanceof TrashGuardError ? e.message : `覆盖前留底失败：${(e as Error).message}`);
+      }
+    }
     // 审批通过、写盘之前留检查点（P0-4）。失败不阻塞写入。
     try {
       ctx.checkpoint?.beforeWrite(path, "write_file");
@@ -189,6 +198,12 @@ const editFile: ToolImpl = {
     );
     if (!ok) return "用户拒绝了该操作，文件未修改。";
 
+    // issue #178：改文件前先留底；失败则停，不改原文件。
+    try {
+      backupBeforeOverwrite(path);
+    } catch (e) {
+      throw new ToolError(e instanceof TrashGuardError ? e.message : `覆盖前留底失败：${(e as Error).message}`);
+    }
     // 审批通过、写盘之前留检查点（P0-4）。失败不阻塞写入。
     try {
       ctx.checkpoint?.beforeWrite(path, "edit_file");
@@ -572,8 +587,17 @@ const shell: ToolImpl = {
     // v0.4.0 平台适配层：shell 由 resolveShell 探测（配置/环境变量/$SHELL/平台默认），
     // 登录 shell 会注入 PATH 保真前缀，避免「neo 能跑的 bun 在工具里 not found」。
     const spec = getShell(ctx.cfg);
-    const invocation = prepareShellInvocation(spec, command, {
+    // issue #178：先套删除守卫（PATH 前置守卫脚本），再做登录 PATH 保真。
+    // prepareShellInvocation 把 preamble 拼在守卫前缀之前，两者依次执行后
+    // 最终 PATH 顺序 = 守卫 bin + 继承 PATH + rc 追加项，守卫脚本最先被命中。
+    const guarded = wrapAgentShellCommand({
+      command,
+      kind: spec.kind,
+      userText: ctx.userText,
+    });
+    const invocation = prepareShellInvocation(spec, guarded.command, {
       ...process.env,
+      ...guarded.env,
       NO_COLOR: process.env.NO_COLOR ?? "1",
     });
     const proc = (() => {
