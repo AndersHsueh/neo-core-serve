@@ -796,6 +796,16 @@ export class StdioCore {
     }
   }
 
+  /** 原样写入一行 stdin（用于畸形帧回归；调用方自己带换行）。 */
+  sendRaw(text: string): void {
+    if (this.exited) throw new Error(`core 已退出，无法写帧\n${this.diag()}`);
+    try {
+      this.stdinSink().write(text.endsWith("\n") ? text : `${text}\n`);
+    } catch (e) {
+      throw new Error(`写帧失败：${String(e)}\n${this.diag()}`);
+    }
+  }
+
   /** 直接发信号（用于 SIGTERM/SIGINT 的中断语义测试）。 */
   kill(signal: NodeJS.Signals = "SIGTERM"): void {
     try {
@@ -993,6 +1003,11 @@ export class WsClient {
     const id = `w${++this.idSeq}`;
     this.ws.send(JSON.stringify({ v: 1, kind: "command", id, command }));
     return id;
+  }
+
+  /** 原样发送 WS 文本帧（用于畸形帧回归）。 */
+  sendRaw(text: string): void {
+    this.ws.send(text);
   }
 
   async awaitResult(id: string, opts: AwaitOpts = {}): Promise<Frame> {

@@ -1,27 +1,28 @@
 # 项目记忆 · neo-core-serve（Matrix-Core）
 
-> 本文件是仓库级 AI 协作约定，随仓库提交。最后更新：2026-10-28。
+> 本文件是仓库级 AI 协作约定，随仓库提交。最后更新：2026-12-29。
 
 ## 概览
 
 - 工作目录：`/Users/xueyuheng/research/000-alice-new/neo-core-serve`
 - 定位：neo 的核心运行时服务（Agent / 工具 / 会话 / 记忆 / 信箱 / 命令），独立进程、无终端依赖。
-- 状态：**v0.0.2（本地多会话 Hub，验收中）**。协议 **v1.2**（加性）已冻结；`matrix-core hub`（每会话 worker）+ PathPolicy + WS 合批/背压 + `transcript.fetch` + 图片附件 + `commands.json` 已落地；`verify.sh` 门禁以最终实跑为准。验收记录见 `docs/v0.0.2-acceptance.md`。
+- 状态：**v0.0.3**（tag `v0.0.3` 已存在）。协议 **v1.3**（加性，wire 仍为 v=1）已冻结；在 v0.0.2 的 Hub / PathPolicy / 合批 / `transcript.fetch` / 图片附件之上，另有过期 `write_file` 拒绝、tier 工具可见性收窄、工作流运行时与 `workflow.*` 命令、daemon。`verify.sh` 门禁以最终实跑为准。发布说明见 `docs/release-notes/v0.0.3.md`。
 - 上游：`neo` v0.4.3（源提交 `1da7c6f`，冻结中）、`neo-agent-app`（协议原型 `a52f1f0` + GUI）。
-- 版本：`package.json` 与 `src/main.ts` 的 `CORE_VERSION` 必须同步；发布 tag `v0.0.2`（上一 tag `v0.0.1`）。
+- 版本：`package.json` 与 `src/main.ts` 的 `CORE_VERSION` 必须同步；当前版本 `0.0.3`（上一 tag `v0.0.2`）。
 
 ## 基线
 
 - `neo`：**1052 pass / 0 fail / 67 文件** + PTY 21/21（evidence）。
 - 本仓 v0.0.1（已发布）：**48 pass / 0 fail / 12 文件**（unit+guards 23 / e2e 25）。
 - 本仓 v0.0.2：**92 pass / 0 fail / 22 文件**（unit+guards 39 / e2e 53：stdio、WS、WS 合批、锁、allow-session、question、degraded、resilience、path-policy、attachments、transcript-fetch、commands-consistency、hub）；tsc 0 error；`docs:check OK`（31 md / 7 协议 / commands.json 一致）；`verify.sh` ALL GREEN；证据 `docs/evidence/v0.0.2-{tsc,unit,e2e,docs}.txt`。
+- 本仓当前尖端（每周维护 2026-12-29 修复后实跑）：unit **563 pass / 2 skip / 0 fail**（53 文件）；e2e **83 pass / 0 fail**（19 文件）；tsc 0 error；`docs:check OK`（37 md / 7 协议 / commands.json 一致）。2 skip 是 Bun 1.3.0 打包契约，当前 Bun 不满足条件故跳过。
 
 ## 结构
 
 ```
 docs/                    PRD / 架构 / 协议 / 计划 / 决策 / provenance / ops / GUI 联调
   v0.0.1-* / v0.0.2-*    里程碑简报、验收清单、simplify 记录
-  release-notes/         版本发布说明（v0.0.1.md / v0.0.2.md）
+  release-notes/         版本发布说明（v0.0.1.md / v0.0.2.md / v0.0.3.md）
   gui-integration-v0.0.2.md  GUI 联调指南（Hub/多会话/附件/checklist）
   evidence/              闸门证据（必须入库）
 .neo/wiki/               项目知识库（wiki/ 随仓提交；outputs/ 忽略）
@@ -37,7 +38,7 @@ tests/                   guards（协议纯度/core 边界）/ unit（协议、s
 
 ## 约定（必须遵守）
 
-- **协议冻结 + lock**：`src/protocol/**` 判别名不得重命名，只加可选字段/新事件/新命令；**改完必须 `bun run freeze:protocol` 重写 `protocol.lock.json`**，否则 `docs:check` 必红。当前 v1.2（7 文件）。
+- **协议冻结 + lock**：`src/protocol/**` 判别名不得重命名，只加可选字段/新事件/新命令；**改完必须 `bun run freeze:protocol` 重写 `protocol.lock.json`**，否则 `docs:check` 必红。当前 v1.3（7 文件）。
 - **命令目录单表**：命令只写在 `src/core/commands/registry.ts`；help/未知命令/客户端面板全部派生；**改完必须 `bun run commands:gen`** 重生成 `src/protocol/commands.json`，`docs:check` 校验漂移。
 - **PathPolicy 强制**：所有工具/refs/checkpoint undo/export 的文件路径必须经 `core/path.ts` 的 `resolveRead/resolveWrite`（cwd + realpath + symlink）；用户级目录（`~/.neo/skills|memory`、项目 wiki）是显式豁免。新增 fs 操作不走 PathPolicy = 安全回归。
 - **依赖单向**：`protocol` 零依赖；`serve`/`hub` 可 import `core`+`protocol`；`main → serve/hub`。
@@ -65,7 +66,7 @@ tests/                   guards（协议纯度/core 边界）/ unit（协议、s
 - **Hub `session.list` 是磁盘摘要**：`title` 由 id 派生、`provider:""`、`tier:"default"`、`mode:"ask"`、运行中 `status:"working"`；GUI 选中后以 `session.attach` 的 `snapshot.meta` 为准。
 - **Hub `session.close`**：只停 worker，会话文件保留；再 attach 会 `ensureWorker` 重新 `--resume` 拉起（不是 `not_found`）。
 - **Hub 未绑定命令**：转发类命令优先用连接绑定 session；未绑定也可显式带 `sessionId`（v0.0.2 实现允许）；两者都没有 → `conflict`。
-- **Hub 能力位**：单会话 `serve` 广告 8 项（v0.0.1 的 6 + `transcript.replay`/`attachments.image`）；Hub 额外 + `sessions`（9 项）。客户端按 capabilities 降级。
+- **Hub 能力位**：单会话 `serve` 广告 13 项（v0.0.2 的 8 项 + v1.3 `workflow.snapshot/pause/resume/stop/save`）；Hub 额外 + `sessions`（14 项）。客户端按 capabilities 降级。
 - **worker 只走 stdio 帧**：Hub 通过 `WorkerClient` 解析 worker stdout 帧；任何 worker 直接写 stdout 的非帧文本都会破坏 Hub（守卫/测试按 `nonJsonStdout` 思路防）。
 - **合批影响客户端假设**：delta 会被合并（16ms/4KB/64 帧），不要断言逐 token/连续 seq；`*.end.text` 权威。
 - **`core/ui` 只保留被 agent 真正引用的部分**：v0.0.1 收尾已删 `console/toolLine/toolLog/transcript/hotkeys`；现存 `askUser/render/select/stream/theme`。删 `core/ui` 前先抽 ports。
@@ -83,11 +84,11 @@ tests/                   guards（协议纯度/core 边界）/ unit（协议、s
 
 ## 当前状态
 
-- 文档：PRD / 架构 / **协议 v1.2（已冻结）** / 计划 / 决策 / provenance / ops / GUI 联调 v0.0.2 / v0.0.2 验收清单 + 发布说明。
-- 代码：`src/protocol`（v1.2 + `commands.json`）、`src/core`（PathPolicy、paths、commands registry、session-host、protocol-io）、`src/serve`（frames/batcher/dispatch/auth/ws/stdio）、`src/hub`（server + worker）、`src/main.ts`（serve/hub/…）。
-- 测试：unit+guards 39 + e2e 53（PathPolicy 负样本、命令一致性、附件、transcript.fetch、ws 合批、hub 多会话）。
-- 发布收尾：版本 `0.0.1 → 0.0.2` bump、verify 证据、tag `v0.0.2`（Lead 统一执行）。
-- 下一步：与 `neo-agent-app` 联调（按 `docs/gui-integration-v0.0.2.md`）；v0.0.3 候选见下。
+- 文档：PRD / 架构 / **协议 v1.3（已冻结）** / 计划 / 决策 / provenance / ops / GUI 联调 v0.0.2 / v0.0.2 验收清单 + v0.0.3 发布说明。
+- 代码：`src/protocol`（v1.3 + `commands.json`）、`src/core`（PathPolicy、paths、commands registry、session-host、protocol-io、workflow）、`src/serve`（frames/batcher/dispatch/auth/ws/stdio）、`src/hub`（server + worker）、`src/daemon`、`src/main.ts`（serve/hub/daemon/…）。
+- 测试：以 `bash scripts/verify.sh` 实跑为准（当前 unit+guards 563 pass / 2 skip + e2e 83）。
+- 发布：tag `v0.0.3` 已打；说明见 `docs/release-notes/v0.0.3.md`。
+- 下一步：与 `neo-agent-app` 联调（按 `docs/gui-integration-v0.0.2.md`）；其余候选见下。
 
 ## 下一步候选
 

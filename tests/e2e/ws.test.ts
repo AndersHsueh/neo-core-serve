@@ -250,4 +250,27 @@ describe.skipIf(!available)("WS e2e", () => {
     TIMEOUT,
   );
 
+  test(
+    "畸形帧：JSON null 回 protocol 错误且连接仍可 ping",
+    async () => {
+      const { core, token } = await setup("ws-null-frame");
+      client = await WsClient.connect({ url: core.runInfo.url, token });
+      await client.ready();
+
+      const mark = client.mark();
+      client.sendRaw("null");
+      const bad = await client.awaitFrame(
+        (f) => f.kind === "result" && f.ok === false,
+        "null 帧 protocol 回执",
+        { since: mark, timeoutMs: 5000 },
+      );
+      expect(bad.error?.code).toBe("protocol");
+
+      const pingMark = client.mark();
+      client.send({ type: "ping" });
+      await client.awaitFrame((f) => f.kind === "pong", "null 帧后 pong", { since: pingMark, timeoutMs: 5000 });
+    },
+    TIMEOUT,
+  );
+
 });

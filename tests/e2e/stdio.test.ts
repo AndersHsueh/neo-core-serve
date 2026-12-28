@@ -169,7 +169,7 @@ describe.skipIf(!available)("stdio e2e", () => {
     TIMEOUT,
   );
 
-  test("ping → pong（协议 v1.2：只回 pong 帧，不带 result）", async () => {
+  test("ping → pong（只回 pong 帧，不带 result）", async () => {
     const e = await setup("ping");
     const core = await e.startCore();
     const mark = core.mark();
@@ -647,6 +647,31 @@ describe.skipIf(!available)("stdio e2e", () => {
         (ev) => (ev!["type"] === "turn.aborted" || ev!["type"] === "stats") && ev!["turnId"] === crashTurnId,
       );
       expect(crashTerminals).toHaveLength(1);
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "畸形帧：JSON null 回 protocol 错误且进程继续响应 ping",
+    async () => {
+      const e = await setup("null-frame");
+      const core = await e.startCore();
+      await core.ready();
+
+      const mark = core.mark();
+      core.sendRaw("null");
+      const bad = await core.awaitFrame(
+        (f) => f.kind === "result" && f.ok === false,
+        "null 帧 protocol 回执",
+        { since: mark, timeoutMs: 5000 },
+      );
+      expect(bad.error?.code).toBe("protocol");
+      expect(core.exitCode).toBeNull();
+
+      const pingMark = core.mark();
+      core.send({ type: "ping" });
+      await core.awaitFrame((f) => f.kind === "pong", "null 帧后 pong", { since: pingMark, timeoutMs: 5000 });
+      expect(core.exitCode).toBeNull();
     },
     TIMEOUT,
   );

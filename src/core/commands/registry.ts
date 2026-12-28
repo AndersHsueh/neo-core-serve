@@ -621,7 +621,7 @@ export function commandHelpText(): string {
     lines.push("");
   }
   lines.push("另外 `?` 与 `help` 等价。");
-  lines.push("其余命令返回 ok:false（v0.0.2 只实现以上子集）。");
+  lines.push("其余命令返回 ok:false（当前只实现以上子集）。");
   return lines.join("\n");
 }
 

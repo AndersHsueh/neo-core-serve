@@ -1,6 +1,6 @@
 # Matrix-Core 协议 v1.1 / v1.3
 
-> 状态：**v1.3（v0.0.2，2026-12-02）** · 增量：`workflow.snapshot` / `pause` / `resume` / `stop` / `save`（运行时 + 协议，对照 neo-cli #129/#133/#134）。v1.2 语义不变，旧客户端不认识新命令时不得崩。变更流程见 `protocol-freeze.md`
+> 状态：**v1.3（v0.0.3，2026-12-02）** · 增量：`workflow.snapshot` / `pause` / `resume` / `stop` / `save`（运行时 + 协议，对照 neo-cli #129/#133/#134）。v1.2 语义不变，旧客户端不认识新命令时不得崩。变更流程见 `protocol-freeze.md`
 > 唯一事实源：本文件 + `src/protocol/{types,guards,fixtures,reducer}.ts`。代码与本文冲突时，先改本文再改代码。
 > 基线：`neo-agent-app/gui/src/protocol`（v1 原型）。**v1 的判别名一律不动**；本版只做加法（新增可选字段/事件/命令）与语义收紧。
 > 目标：GUI 改动可控、CLI 将来能纯客户端化；协议可被 fixtures 双向验证。
@@ -9,7 +9,7 @@
 
 ## 1. 版本与兼容
 
-- 线格式 `v: 1`；本文描述 1.1 语义，不升 `v`。
+- 线格式 `v: 1`；本文描述 **1.3** 语义，不升 `v`。
 - 允许：新增可选字段、新增事件、新增命令、新增能力位、放宽必填。
 - 不允许：改判别名、改字段语义、删字段、把可选变必填。
 - 客户端：
@@ -18,7 +18,7 @@
   - 对不认识的**命令**：返回 `protocol` 错误。
 - 破坏性变更 → `v: 2`（重命名/删字段/改语义）。
 - `ready.capabilities`（core 实际 advertise 已实现子集）：
-  - v0.0.2 单会话：`turn.aborted/command.structured/mode.set/snapshot.live/activity/question.multi/transcript.replay/attachments.image`；
+  - 单会话：`turn.aborted/command.structured/mode.set/snapshot.live/activity/question.multi/transcript.replay/attachments.image/workflow.snapshot/workflow.pause/workflow.resume/workflow.stop/workflow.save`；
   - Hub：以上 + `sessions`。
   `["approval.diff.optional","question.multi","turn.aborted","command.structured","snapshot.live","transcript.replay","mode.set","peers","usage.extended","activity"]`
 
@@ -33,6 +33,7 @@
   - v0 静态 token 不过期；`auth.expired` 事件保留给将来（当前不发）。
 - **Origin 白名单**：`http://127.0.0.1:*`、`http://localhost:*`、`tauri://localhost`；无 Origin（CLI/脚本）允许但需 token。
 - **stdio**：`matrix-core serve --stdio`；一行一 JSON 帧；stdout 只出帧、日志走 stderr；stdin 关闭 = 优雅关闭；仅本机测试。
+- **畸形帧**：非法 JSON、以及 JSON `null` / 数组 / 原始值，一律回 `protocol` 错误（能取到字符串 `id` 则带回，否则 `id:"?"`），进程与连接继续；不得因读非对象属性而退出。
 - **health**：`GET /health` → `{ok, coreVersion, protocolVersion, state, uptimeMs}`（无鉴权、无 sessionId、无敏感信息）。
 - 单帧 ≤ **8MB**（v0.0.2 为图片附件放宽；普通文本仍建议 <1MB）；大输出用 `outputRef`。
 
