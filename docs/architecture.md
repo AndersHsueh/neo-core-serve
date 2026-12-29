@@ -326,9 +326,9 @@ matrix-core serve [--cwd DIR] [--resume ID] [--port 0]
 
 ## 15. 版本与兼容
 
-- core semver tag；协议 v1（v0.0.2 = 1.2 语义），只做加法；破坏性 → v2。
+- core semver tag；协议 v1（当前语义 **1.3**），只做加法；破坏性 → v2。
 - `ready` 带 `coreVersion/protocolVersion/capabilities/epoch`；客户端按能力降级。
-- **v0.0.2 实际能力**：单会话 `turn.aborted/command.structured/mode.set/snapshot.live/activity/question.multi/transcript.replay/attachments.image`；Hub 追加 `sessions`。不广告 `peers`/`approval.diff.optional`。
+- **当前实际能力**：单会话 `turn.aborted/command.structured/mode.set/snapshot.live/activity/question.multi/transcript.replay/attachments.image` 以及 v1.3 的 `workflow.snapshot/pause/resume/stop/save`；Hub 追加 `sessions`。不广告 `peers`/`approval.diff.optional`。
 - 契约 fixtures 单源；客户端 vendor + `protocol.lock.json`。
 - 服务器兼容矩阵：core 至少兼容前一个协议的客户端（N-1 policy）。
 

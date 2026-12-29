@@ -98,7 +98,7 @@ bun run commands:gen
 | [v0.0.1 验收清单](docs/v0.0.1-acceptance.md) / [发布说明](docs/release-notes/v0.0.1.md) | 单会话基线 |
 | [Matrix-Core v0 · PRD](docs/matrix-core-v0-prd.md) | 目标/非目标、边界、功能范围、验收 |
 | [架构设计](docs/architecture.md) | 分层、事件模型、生命周期、持久化、失败/安全/测试策略 |
-| [协议 v1.2](docs/protocol-v1.md) | WS/stdio 帧、命令、事件、快照、错误码、兼容规则 |
+| [协议 v1.3](docs/protocol-v1.md) | WS/stdio 帧、命令、事件、快照、错误码、兼容规则 |
 | [工作计划](docs/work-plan.md) | C0–C5 任务、验收、风险、排期 |
 | [决策记录](docs/decisions.md) | D1–D15 |
 | [协议冻结记录](docs/protocol-freeze.md) | v1.2 冻结范围、lock 哈希、变更流程 |

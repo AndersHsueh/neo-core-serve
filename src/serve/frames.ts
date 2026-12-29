@@ -33,6 +33,13 @@ export function tooLargeResult(text: string): ServerMessage {
   };
 }
 
+/** 只从对象信封取字符串 id；`null`/数组/原始值一律回 `?`，避免读属性抛异常。 */
+function envelopeId(raw: unknown): string {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return "?";
+  const id = (raw as { id?: unknown }).id;
+  return typeof id === "string" ? id : "?";
+}
+
 export function decodeFrame(text: string): DecodedFrame {
   let raw: unknown;
   try {
@@ -40,7 +47,7 @@ export function decodeFrame(text: string): DecodedFrame {
   } catch {
     return { ok: false, id: "?", error: { code: "protocol", message: "invalid JSON frame", retryable: false } };
   }
-  const id = (raw as { id?: string }).id ?? "?";
+  const id = envelopeId(raw);
   const decoded = decodeClientMessage(raw);
   if (!decoded.ok) return { ok: false, id, error: decoded.error };
   return { ok: true, id, command: decoded.value };

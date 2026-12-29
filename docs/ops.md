@@ -74,8 +74,8 @@ bun run commands:gen      # 改 core/commands/registry.ts 后重生成 protocol/
 
 ```bash
 curl -s http://127.0.0.1:<port>/health
-# serve: {"ok":true,"coreVersion":"0.0.2","protocolVersion":"1.2","state":"idle","uptimeMs":1234}
-# hub:   {"ok":true,"mode":"hub","coreVersion":"0.0.2","protocolVersion":"1.2","sessions":2}
+# serve: {"ok":true,"coreVersion":"0.0.3","protocolVersion":"1.3","state":"idle","uptimeMs":1234}
+# hub:   {"ok":true,"mode":"hub","coreVersion":"0.0.3","protocolVersion":"1.3","sessions":2}
 matrix-core status    # 读 core.json + pid 存活 → {..., "alive": true|false}
 matrix-core doctor    # run 目录 / token / core.json（最小实现）
 ```
@@ -128,7 +128,7 @@ matrix-core doctor    # run 目录 / token / core.json（最小实现）
 ## 6. 升级与回滚
 
 - **v0.0.1 → v0.0.2**：协议 v1.1→v1.2（加性，无破坏性）；会话/transcript 格式不变；新增 `attachments/` 目录与 `commands.json`（仓库内）。单会话 `serve` 行为兼容，旧客户端可不改。
-- 升级前看 `ready.capabilities`（单会话 8 项；Hub 9 项含 `sessions`）与 `protocolVersion`（1.2）；客户端 conformance 失败拒绝连接。
+- 升级前看 `ready.capabilities`（单会话 13 项，含 `workflow.*`；Hub 14 项，再加 `sessions`）与 `protocolVersion`（1.3）；客户端 conformance 失败拒绝连接。
 - 回滚到 v0.0.1：会话文件可直接读；v0.0.1 忽略附件字段（历史文本不受影响）；不要用 v0.0.1 继续发图片。
 - 保留 tag `v0.0.1`；协议破坏性变更才升 v2（当前没有）。
 
