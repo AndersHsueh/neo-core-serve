@@ -86,6 +86,42 @@ function makeSandbox(opts: { hideSystemTrash?: boolean; extraPath?: string } = {
   return { home, cwd, path };
 }
 
+interface FakeGioEnv {
+  bin: string;
+  gioLog: string;
+  gioLanding: string;
+}
+
+/** 假的 uname（输出固定值）与假的 gio（记录调用，trash 子命令把文件 mv 到 landing 目录）。 */
+function makeFakeGioEnv(unameOutput: string): FakeGioEnv {
+  const bin = mkdtempSync(join(ROOT, "gio-bin-"));
+  const gioLog = join(bin, "gio-calls.log");
+  const gioLanding = join(bin, "gio-landing");
+  const realMv = ["/usr/bin/mv", "/bin/mv"].find((p) => existsSync(p)) ?? "/bin/mv";
+  writeFileSync(join(bin, "uname"), `#!/bin/sh\nprintf '%s\\n' ${JSON.stringify(unameOutput)}\n`, "utf8");
+  chmodSync(join(bin, "uname"), 0o755);
+  writeFileSync(
+    join(bin, "gio"),
+    `#!/bin/sh
+printf 'gio %s\\n' "$*" >> ${JSON.stringify(gioLog)}
+cmd="$1"
+shift
+if [ "$cmd" != trash ]; then
+  exit 0
+fi
+mkdir -p ${JSON.stringify(gioLanding)}
+for arg in "$@"; do
+  [ "$arg" = "--" ] && continue
+  ${JSON.stringify(realMv)} -- "$arg" ${JSON.stringify(gioLanding)}/ || exit 1
+done
+exit 0
+`,
+    "utf8",
+  );
+  chmodSync(join(bin, "gio"), 0o755);
+  return { bin, gioLog, gioLanding };
+}
+
 function walkFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
   const out: string[] = [];
@@ -228,6 +264,46 @@ describe.skipIf(process.platform === "win32")("issue #178 删除进垃圾桶", (
     const rec = recover(box.home, target, "fallback-payload-178");
     expect(rec.found.startsWith(neoTrash)).toBe(true);
     expect(rec.originNoted).toBe(true);
+  });
+
+  test("#178 Darwin 上不把 gio 当系统垃圾桶：不调 gio trash，删除走 neo-trash 留底", async () => {
+    const darwinEnv = makeFakeGioEnv("Darwin");
+    const linuxEnv = makeFakeGioEnv("Linux");
+
+    // Darwin：PATH 里有 gio 也不判定有系统垃圾桶，不调用 gio trash，文件走 neo-trash 留底
+    const darwinBox = makeSandbox({ extraPath: darwinEnv.bin, hideSystemTrash: true });
+    const darwinTarget = join(darwinBox.cwd, "darwin-skip-gio.txt");
+    writeFileSync(darwinTarget, "darwin-payload-178", "utf8");
+    const r1 = await runDispatch(darwinBox, "shell", { command: `rm ${JSON.stringify(darwinTarget)}` });
+    expect(r1.ok).toBe(true);
+    expect(existsSync(darwinTarget)).toBe(false);
+    expect(existsSync(darwinEnv.gioLog)).toBe(false);
+    expect(walkFiles(darwinEnv.gioLanding)).toEqual([]);
+    const neoTrash = join(darwinBox.home, "temp", "neo-trash");
+    const rec = recover(darwinBox.home, darwinTarget, "darwin-payload-178");
+    expect(rec.found.startsWith(neoTrash)).toBe(true);
+    expect(rec.originNoted).toBe(true);
+
+    // 非 Darwin：gio 仍是系统垃圾桶，gio trash 被调用，文件归假 gio 处理而不是 neo-trash
+    const linuxBox = makeSandbox({ extraPath: linuxEnv.bin, hideSystemTrash: true });
+    const linuxTarget = join(linuxBox.cwd, "linux-keeps-gio.txt");
+    writeFileSync(linuxTarget, "linux-payload-178", "utf8");
+    const r2 = await runDispatch(linuxBox, "shell", { command: `rm ${JSON.stringify(linuxTarget)}` });
+    expect(r2.ok).toBe(true);
+    expect(existsSync(linuxTarget)).toBe(false);
+    expect(existsSync(linuxEnv.gioLog)).toBe(true);
+    expect(readFileSync(linuxEnv.gioLog, "utf8")).toContain("gio trash");
+    const landed = walkFiles(linuxEnv.gioLanding);
+    expect(landed).toHaveLength(1);
+    expect(readFileSync(landed[0]!, "utf8")).toBe("linux-payload-178");
+    const fellBackToNeoTrash = walkFiles(join(linuxBox.home, "temp", "neo-trash")).some((p) => {
+      try {
+        return readFileSync(p, "utf8") === "linux-payload-178";
+      } catch {
+        return false;
+      }
+    });
+    expect(fellBackToNeoTrash).toBe(false);
   });
 
   test("#178 经 ssh 的远端 rm 留在远端机器，不落在本机", async () => {
